@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>管理后台 · 拍片哥女装 AI 试穿</title>
+<title>管理后台 · LookStudio 穿搭工坊</title>
 <script>
 try{
   document.documentElement.dataset.theme = localStorage.getItem('nvzhuang_theme') === 'dark' ? 'dark' : 'light';
@@ -13,7 +13,7 @@ try{
 </head>
 <body>
 <header class="topbar">
-  <h1>⚙️ 管理后台 · 拍片哥女装</h1>
+  <h1>⚙️ 管理后台 · LookStudio 穿搭工坊</h1>
   <div class="top-actions">
     <a class="btn" href="index.html">← 返回图库首页</a>
     <button type="button" class="btn" id="themeBtn">切换主题</button>
@@ -155,6 +155,14 @@ try{
         <input type="checkbox" id="setAllowReg">
         <span>允许前台开放普通用户自助注册（默认关闭，仅管理员创建）</span>
       </label>
+      <div class="form-field">
+        <label for="setTitle">站点名称</label>
+        <input id="setTitle" type="text" placeholder="LookStudio · 穿搭工坊">
+      </div>
+      <div class="form-field">
+        <label for="setSubtitle">站点副标题</label>
+        <input id="setSubtitle" type="text" placeholder="精选穿搭图库与 AI 高保真虚拟试衣间">
+      </div>
       <div class="form-field">
         <label for="setNotice">首页站点公告（留空不显示）</label>
         <input id="setNotice" type="text" placeholder="例如：当前已接入 GPT Image 2.6 高保真换装">
@@ -553,6 +561,8 @@ async function loadSettings(){
   const s = await api('/api/v1/admin/settings');
   settingsCache = s;
   document.getElementById('setAllowReg').checked = Boolean(s.allow_register);
+  document.getElementById('setTitle').value = s.site_title || 'LookStudio · 穿搭工坊';
+  document.getElementById('setSubtitle').value = s.site_subtitle || '精选穿搭图库与 AI 高保真虚拟试衣间';
   document.getElementById('setNotice').value = s.site_notice || '';
   document.getElementById('setPrompt').value = s.tryon_prompt_override || '';
   const hiddenCats = new Set(s.hidden_categories || []);
@@ -567,6 +577,8 @@ function collectCurrentSettings(){
   return {
     allow_register: document.getElementById('setAllowReg').checked,
     default_daily_quota: -1,
+    site_title: document.getElementById('setTitle').value.trim(),
+    site_subtitle: document.getElementById('setSubtitle').value.trim(),
     site_notice: document.getElementById('setNotice').value.trim(),
     tryon_prompt_override: document.getElementById('setPrompt').value.trim(),
     hidden_categories: hiddenCats,

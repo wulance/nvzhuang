@@ -67,6 +67,8 @@ type SystemSettings struct {
 	DefaultDailyQuota   int      `json:"default_daily_quota"`
 	TryonPromptOverride string   `json:"tryon_prompt_override"`
 	SiteNotice          string   `json:"site_notice"`
+	SiteTitle           string   `json:"site_title"`
+	SiteSubtitle        string   `json:"site_subtitle"`
 	HiddenCategories    []string `json:"hidden_categories"`
 	HiddenDatabases     []string `json:"hidden_databases"`
 }
@@ -239,6 +241,8 @@ func (s *Store) bootstrap(ctx context.Context) error {
 		"default_daily_quota":   "-1",
 		"tryon_prompt_override": "",
 		"site_notice":           "",
+		"site_title":            "LookStudio · 穿搭工坊",
+		"site_subtitle":         "精选穿搭图库与 AI 高保真虚拟试衣间",
 		"hidden_categories":     "[]",
 		"hidden_databases":      "[]",
 	}
@@ -805,11 +809,21 @@ func (s *Store) GetSettings(ctx context.Context) (*SystemSettings, error) {
 	if err != nil {
 		quota = -1
 	}
+	siteTitle := strings.TrimSpace(kv["site_title"])
+	if siteTitle == "" {
+		siteTitle = "LookStudio · 穿搭工坊"
+	}
+	siteSubtitle := strings.TrimSpace(kv["site_subtitle"])
+	if siteSubtitle == "" {
+		siteSubtitle = "精选穿搭图库与 AI 高保真虚拟试衣间"
+	}
 	return &SystemSettings{
 		AllowRegister:       kv["allow_register"] == "true",
 		DefaultDailyQuota:   quota,
 		TryonPromptOverride: kv["tryon_prompt_override"],
 		SiteNotice:          kv["site_notice"],
+		SiteTitle:           siteTitle,
+		SiteSubtitle:        siteSubtitle,
 		HiddenCategories:    parseJSONStringSlice(kv["hidden_categories"]),
 		HiddenDatabases:     parseJSONStringSlice(kv["hidden_databases"]),
 	}, nil
@@ -821,6 +835,8 @@ func (s *Store) UpdateSettings(ctx context.Context, cfg *SystemSettings) (*Syste
 		"default_daily_quota":   strconv.Itoa(cfg.DefaultDailyQuota),
 		"tryon_prompt_override": strings.TrimSpace(cfg.TryonPromptOverride),
 		"site_notice":           strings.TrimSpace(cfg.SiteNotice),
+		"site_title":            strings.TrimSpace(cfg.SiteTitle),
+		"site_subtitle":         strings.TrimSpace(cfg.SiteSubtitle),
 		"hidden_categories":     marshalJSONStringSlice(cfg.HiddenCategories),
 		"hidden_databases":      marshalJSONStringSlice(cfg.HiddenDatabases),
 	}

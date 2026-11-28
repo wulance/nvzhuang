@@ -198,11 +198,19 @@ func (c *Controller) PublicModels(r *ghttp.Request) {
 	settings, _ := st.GetSettings(r.Context())
 	allowReg := false
 	notice := ""
+	siteTitle := "LookStudio · 穿搭工坊"
+	siteSubtitle := "精选穿搭图库与 AI 高保真虚拟试衣间"
 	hiddenCats := []string{}
 	hiddenDbs := []string{}
 	if settings != nil {
 		allowReg = settings.AllowRegister
 		notice = settings.SiteNotice
+		if settings.SiteTitle != "" {
+			siteTitle = settings.SiteTitle
+		}
+		if settings.SiteSubtitle != "" {
+			siteSubtitle = settings.SiteSubtitle
+		}
 		if settings.HiddenCategories != nil {
 			hiddenCats = settings.HiddenCategories
 		}
@@ -218,6 +226,8 @@ func (c *Controller) PublicModels(r *ghttp.Request) {
 		"models":            models,
 		"allow_register":    allowReg,
 		"site_notice":       notice,
+		"site_title":        siteTitle,
+		"site_subtitle":     siteSubtitle,
 		"hidden_categories": hiddenCats,
 		"hidden_databases":  hiddenDbs,
 		"custom_garments":   customGarments,
