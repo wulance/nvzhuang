@@ -2,6 +2,41 @@
 window.LookAPI = (function(){
   const AUTH_TOKEN_KEY = 'nvzhuang_auth_token_v1';
   const LAST_MODEL_KEY = 'nvzhuang_last_model_v1';
+  const VISITOR_ID_KEY = 'lookstudio_vid_v1';
+
+  let visitorId = '';
+  try {
+    visitorId = localStorage.getItem(VISITOR_ID_KEY) || '';
+    if (!visitorId) {
+      visitorId = 'v_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      localStorage.setItem(VISITOR_ID_KEY, visitorId);
+    }
+  } catch(_) {
+    visitorId = 'v_anon';
+  }
+
+  // 轻量非阻塞访客行为上报（静默失败，不影响任何交互）
+  function track(event, target = '', detail = ''){
+    if (!API_BASE || !event) return;
+    try {
+      const payload = JSON.stringify({
+        visitor_id: visitorId,
+        event: String(event).slice(0, 40),
+        target: String(target || '').slice(0, 80),
+        detail: String(detail || '').slice(0, 200),
+        screen: `${window.screen ? window.screen.width : 0}x${window.screen ? window.screen.height : 0}`,
+        page_path: location.pathname + location.search,
+      });
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      fetch(API_BASE + '/api/v1/track', {
+        method: 'POST',
+        headers,
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    } catch(_) {}
+  }
 
   const API_BASE = window.AI_API_URL || (()=>{
     if (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.protocol === 'file:') {
@@ -235,6 +270,7 @@ window.LookAPI = (function(){
 
   // 高清图保存（桌面/安卓直接 Blob 下载；iOS 优先系统分享存相册，HTTP 下弹出长按存相册抽屉）
   async function saveImage(imgSrc, filename = 'LookStudio.png'){
+    track('save_image', filename);
     bindShopSheet();
     const safeName = String(filename || 'LookStudio.png').replace(/[^\w.\-\u4e00-\u9fff]/g, '-');
     let blob;
@@ -280,6 +316,7 @@ window.LookAPI = (function(){
   async function searchEcommerce(platform, imgSrc, filename){
     bindShopSheet();
     const key = platform === 'pinduoduo' || platform === 'pdd' ? 'pdd' : 'taobao';
+    track(key === 'pdd' ? 'shop_pdd' : 'shop_taobao', filename);
     const target = SHOP_TARGETS[key];
     const ios = isIOS();
     const android = isAndroid();
@@ -371,5 +408,6 @@ window.LookAPI = (function(){
     prepareImageDataUrl,
     saveImage,
     searchEcommerce,
+    track,
   };
 })();

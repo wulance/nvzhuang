@@ -17,6 +17,8 @@ import (
 )
 
 func (c *Controller) registerExtendedRoutes(v1 *ghttp.RouterGroup) {
+	// 公开轻量访客行为上报（支持匿名与携带 JWT）
+	v1.POST("/track", c.TrackEvent)
 	// 公开自定义服装图片访问
 	v1.GET("/media/garments/:file", c.ServeGarmentMedia)
 	// 受保护的生成结果图与常用人像媒体访问（支持 Bearer Header 或 ?token=）
@@ -41,6 +43,8 @@ func (c *Controller) registerExtendedRoutes(v1 *ghttp.RouterGroup) {
 }
 
 func (c *Controller) registerAdminExtendedRoutes(adm *ghttp.RouterGroup) {
+	adm.GET("/analytics", c.AdminGetAnalytics)
+	adm.DELETE("/analytics", c.AdminClearAnalytics)
 	adm.DELETE("/logs/:id", c.AdminDeleteLog)
 	adm.GET("/portraits", c.AdminListPortraits)
 	adm.DELETE("/portraits/:id", c.AdminDeletePortrait)

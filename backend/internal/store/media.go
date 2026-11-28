@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS custom_garments (
 	}
 	_, _ = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO system_settings(key, value) VALUES('hidden_categories', '[]')`)
 	_, _ = s.db.ExecContext(ctx, `INSERT OR IGNORE INTO system_settings(key, value) VALUES('hidden_databases', '[]')`)
-	return nil
+	return s.migrateAnalytics(ctx)
 }
 
 func extForImageMIME(mime string) string {

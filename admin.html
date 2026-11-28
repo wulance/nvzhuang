@@ -53,6 +53,7 @@ try{
     <button type="button" class="nav-tab" data-pane="gallery">👗 图库与自定义服装</button>
     <button type="button" class="nav-tab" data-pane="logs">🖼 所有用户生成记录</button>
     <button type="button" class="nav-tab" data-pane="portraits">👤 用户常用人像</button>
+    <button type="button" class="nav-tab" data-pane="analytics">📈 访问监控</button>
     <button type="button" class="nav-tab" data-pane="settings">🛠 系统设置</button>
   </div>
 
@@ -147,7 +148,57 @@ try{
     <div class="media-grid" id="adminPortraitsGrid"></div>
   </section>
 
-  <!-- 6. 系统设置 -->
+  <!-- 6. 访客访问与点击行为监控 -->
+  <section class="card" id="pane-analytics" hidden>
+    <div class="card-head">
+      <h2>📈 访客行为与设备监控（实时记录 IP / 手机机型 / 系统 / 浏览器 / 各类点击）</h2>
+      <div class="ops">
+        <select id="anaEventFilter" style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font-size:12px">
+          <option value="">全部行为</option>
+          <option value="page_view">页面访问</option>
+          <option value="view_item">查看款式详情</option>
+          <option value="switch_tab">切换导航</option>
+          <option value="switch_db">切换图库</option>
+          <option value="switch_cat">切换分类</option>
+          <option value="search">搜索关键词</option>
+          <option value="toggle_fav">收藏/取消收藏</option>
+          <option value="pick_garment">选定试穿服装</option>
+          <option value="pick_portrait">选定 AI 模特</option>
+          <option value="upload_person">上传人像</option>
+          <option value="upload_garment">上传服装</option>
+          <option value="run_tryon">执行 AI 试穿</option>
+          <option value="run_refine">执行多轮微调</option>
+          <option value="save_image">下载/保存图片</option>
+          <option value="shop_taobao">淘宝搜同款</option>
+          <option value="shop_pdd">拼多多搜同款</option>
+          <option value="login">账号登录</option>
+        </select>
+        <input id="anaKeyword" type="search" placeholder="搜 IP / 用户名 / 机型 / 款式…" style="height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--tx);font-size:12px;width:180px">
+        <button type="button" class="btn sm primary" id="refreshAnaBtn">刷新</button>
+        <button type="button" class="btn sm danger" id="clearAnaBtn">清空记录</button>
+      </div>
+    </div>
+
+    <div class="stats-grid" style="margin-bottom:14px">
+      <div class="stat-card"><small>今日页面访问 (PV)</small><strong id="anaTodayPV">0</strong></div>
+      <div class="stat-card"><small>今日独立 IP (UV)</small><strong id="anaTodayUV">0</strong></div>
+      <div class="stat-card"><small>今日总点击事件</small><strong id="anaTodayEv">0</strong></div>
+      <div class="stat-card"><small>移动端占比 / 总事件</small><strong id="anaMobile">-</strong></div>
+    </div>
+
+    <div id="anaTopIPs" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px"></div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>时间</th><th>访客</th><th>IP 地址</th><th>设备 / 系统 / 浏览器</th><th>行为事件</th><th>目标 / 详情</th></tr>
+        </thead>
+        <tbody id="anaTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 7. 系统设置 -->
   <section class="card" id="pane-settings" hidden>
     <div class="card-head"><h2>系统与提示词设置</h2></div>
     <form class="form-grid" id="settingsForm">
@@ -320,12 +371,13 @@ document.getElementById('logoutBtn').onclick = () => { setToken(''); location.re
 document.querySelectorAll('.nav-tab').forEach(btn => {
   btn.onclick = () => {
     document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b === btn));
-    ['models','users','gallery','logs','portraits','settings'].forEach(p => {
+    ['models','users','gallery','logs','portraits','analytics','settings'].forEach(p => {
       document.getElementById('pane-' + p).hidden = (btn.dataset.pane !== p);
     });
     if (btn.dataset.pane === 'logs') loadLogs();
     if (btn.dataset.pane === 'portraits') loadAdminPortraits();
     if (btn.dataset.pane === 'gallery') loadCustomGarments();
+    if (btn.dataset.pane === 'analytics') loadAnalytics();
   };
 });
 
@@ -747,6 +799,95 @@ window.delAdminPortrait = async id => {
   loadAdminPortraits();
 };
 document.getElementById('refreshPortraitsBtn').onclick = loadAdminPortraits;
+
+// ===== 访问监控与点击追踪 =====
+const EVENT_LABELS = {
+  page_view: '👀 页面访问',
+  view_item: '🔍 查看款式',
+  switch_tab: '🧭 切换页面',
+  switch_db: '🗂 切换图库',
+  switch_cat: '🏷 切换分类',
+  search: '🔎 搜索',
+  toggle_fav: '♥ 收藏操作',
+  pick_garment: '👗 选定服装',
+  pick_portrait: '✨ 选定模特',
+  upload_person: '📷 上传人像',
+  upload_garment: '⬆ 上传服装',
+  run_tryon: '✨ AI 试穿',
+  run_refine: '🪄 多轮微调',
+  save_image: '💾 保存高清图',
+  shop_taobao: '🛍 淘宝搜同款',
+  shop_pdd: '🛒 拼多多同款',
+  login: '🔐 账号登录',
+  register: '📝 注册账号',
+  logout: '🚪 退出登录',
+};
+
+function fmtLocalTime(iso){
+  if (!iso) return '-';
+  try {
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso.replace('T', ' ').slice(0, 19);
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  } catch(_) { return iso; }
+}
+
+async function loadAnalytics(){
+  const ev = document.getElementById('anaEventFilter').value;
+  const kw = document.getElementById('anaKeyword').value.trim();
+  const qs = new URLSearchParams({limit: '200'});
+  if (ev) qs.set('event', ev);
+  if (kw) qs.set('q', kw);
+  const data = await api('/api/v1/admin/analytics?' + qs.toString());
+  const s = data.summary || {};
+  document.getElementById('anaTodayPV').textContent = String(s.today_pv || 0);
+  document.getElementById('anaTodayUV').textContent = String(s.today_uv || 0);
+  document.getElementById('anaTodayEv').textContent = String(s.today_events || 0);
+  const ratio = s.total_events ? Math.round((s.mobile_count || 0) * 100 / s.total_events) : 0;
+  document.getElementById('anaMobile').textContent = `${ratio}% / ${s.total_events || 0}`;
+
+  const ipsEl = document.getElementById('anaTopIPs');
+  const ips = Array.isArray(s.top_ips) ? s.top_ips : [];
+  ipsEl.innerHTML = ips.length
+    ? ips.map(x => `<button type="button" class="btn sm" onclick="filterAnaIP('${esc(x.ip)}')">🌐 ${esc(x.ip)} ${x.username ? '('+esc(x.username)+')' : ''} · ${esc(x.device_model || x.os)} · ${x.count}次</button>`).join('')
+    : '<span style="font-size:12px;color:var(--tx3)">暂无最近访问 IP</span>';
+
+  const tb = document.getElementById('anaTbody');
+  const list = Array.isArray(data.events) ? data.events : [];
+  if (!list.length) {
+    tb.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--tx3);padding:24px">暂无访问监控记录</td></tr>';
+    return;
+  }
+  tb.innerHTML = list.map(row => {
+    const devIco = row.device_type === 'mobile' ? '📱' : (row.device_type === 'tablet' ? '📟' : '💻');
+    const who = row.username ? `<span class="badge ok">👤 ${esc(row.username)}</span>` : `<span class="badge off">游客</span>`;
+    const evLabel = EVENT_LABELS[row.event] || row.event;
+    const detailText = [row.target, row.detail].filter(Boolean).join(' · ');
+    return `
+      <tr>
+        <td style="white-space:nowrap;font-size:12px">${esc(fmtLocalTime(row.created_at))}</td>
+        <td>${who}</td>
+        <td><code style="cursor:pointer" title="点击按此 IP 筛选" onclick="filterAnaIP('${esc(row.ip)}')">${esc(row.ip || '-')}</code></td>
+        <td style="font-size:12px" title="${esc(row.user_agent)}">${devIco} <strong>${esc(row.device_model || '-')}</strong> · ${esc(row.os)} · ${esc(row.browser)}${row.screen ? ` <span style="color:var(--tx3)">(${esc(row.screen)})</span>` : ''}</td>
+        <td style="white-space:nowrap"><span class="badge def">${esc(evLabel)}</span></td>
+        <td style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(detailText)}">${esc(detailText || '-')}</td>
+      </tr>
+    `;
+  }).join('');
+}
+window.filterAnaIP = ip => {
+  document.getElementById('anaKeyword').value = ip;
+  loadAnalytics();
+};
+document.getElementById('refreshAnaBtn').onclick = loadAnalytics;
+document.getElementById('anaEventFilter').onchange = loadAnalytics;
+document.getElementById('anaKeyword').onkeydown = e => { if (e.key === 'Enter') loadAnalytics(); };
+document.getElementById('clearAnaBtn').onclick = async () => {
+  if (!confirm('确定清空所有访问监控记录？')) return;
+  await api('/api/v1/admin/analytics', {method: 'DELETE'});
+  loadAnalytics();
+};
 
 boot();
 </script>

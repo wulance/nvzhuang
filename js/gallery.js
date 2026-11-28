@@ -184,6 +184,7 @@ window.LookGallery = (function(){
 
   async function setDatabase(db){
     if (hiddenDbs.has(db)) return;
+    LookAPI.track('switch_db', db);
     currentDb = db;
     currentCat = '';
     isRandom = false;
@@ -212,6 +213,7 @@ window.LookGallery = (function(){
   // 详情抽屉
   let activeDetail = null;
   function openDetail(item, db){
+    LookAPI.track('view_item', item.id, `${db} · ${catLabel(item.カテゴリ)}`);
     activeDetail = { item, db };
     const overlay = document.getElementById('detailSheet');
     const img = document.getElementById('detailImg');
@@ -293,6 +295,7 @@ window.LookGallery = (function(){
       const btn = e.target.closest('.cat-chip');
       if (!btn) return;
       const v = btn.dataset.cat;
+      LookAPI.track('switch_cat', v === '__random__' ? '随机' : (catLabel(v) || '全部'), currentDb);
       if (v === '__random__') { isRandom = true; currentCat = ''; reshuffle(); }
       else { isRandom = false; currentCat = v; }
       shownCount = PAGE_SIZE;
@@ -307,6 +310,7 @@ window.LookGallery = (function(){
       if (qClear) qClear.hidden = !qInput.value;
       timer = setTimeout(() => {
         currentQ = qInput.value.trim().toLowerCase();
+        if (currentQ) LookAPI.track('search', currentQ, currentDb);
         shownCount = PAGE_SIZE;
         renderGrid();
       }, 160);
@@ -329,6 +333,7 @@ window.LookGallery = (function(){
       if (favBtn) {
         e.stopPropagation();
         const on = toggleFav(favBtn.dataset.fav, favBtn.dataset.favDb);
+        LookAPI.track('toggle_fav', favBtn.dataset.fav, on ? '收藏' : '取消收藏');
         favBtn.classList.toggle('on', on);
         favBtn.textContent = on ? '♥' : '♡';
         window.LookApp?.toast(on ? '已加入收藏' : '已取消收藏');

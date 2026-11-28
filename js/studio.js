@@ -52,6 +52,7 @@ window.LookStudio = (function(){
   }
   function pickPersonFromGallery(item){
     setPersonUrl(LookGallery.itemThumb(item));
+    LookAPI.track('pick_portrait', item.id);
     window.LookApp?.toast('已选定试穿人像');
   }
   function pickGarmentFromGallery(item){
@@ -61,6 +62,7 @@ window.LookStudio = (function(){
       thumb: LookGallery.itemThumb(item),
       label: LookGallery.catLabel(item.カテゴリ) || item.id,
     };
+    LookAPI.track('pick_garment', item.id, garment.label);
     renderSlots();
     window.LookApp?.toast('已选定服装，点击立即试穿');
   }
@@ -179,6 +181,7 @@ window.LookStudio = (function(){
     if (!modelSel.value) { setStatus('管理员尚未配置可用模型', true); return; }
 
     const btn = document.getElementById('runTryonBtn');
+    LookAPI.track('run_tryon', garment.id || 'custom', modelSel.value);
     btn.disabled = true;
     btn.innerHTML = `<span class="spinner"></span><span>AI 正在试穿合成中…</span>`;
     setStatus('正在处理图片并调用大模型，通常需要 15~25 秒');
@@ -224,6 +227,7 @@ window.LookStudio = (function(){
     if (!inst) { setStatus('请输入修改指令或点选上方快捷标签', true); input.focus(); return; }
 
     const btn = document.getElementById('refineBtn');
+    LookAPI.track('run_refine', document.getElementById('studioModel').value, inst);
     btn.disabled = true;
     btn.textContent = '微调中…';
     setStatus('正在基于当前图片进行高保真微调…');
@@ -321,11 +325,13 @@ window.LookStudio = (function(){
 
     pFile?.addEventListener('change', e => {
       const f = e.target.files[0]; if (!f) return;
+      LookAPI.track('upload_person', f.name);
       setPersonUrl(URL.createObjectURL(f));
       e.target.value = '';
     });
     gFile?.addEventListener('change', e => {
       const f = e.target.files[0]; if (!f) return;
+      LookAPI.track('upload_garment', f.name);
       const url = URL.createObjectURL(f);
       garment = { id: 'custom-upload', src: url, thumb: url, label: '自定义上传' };
       renderSlots();

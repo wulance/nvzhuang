@@ -17,6 +17,7 @@ window.LookApp = (function(){
   }
 
   function switchTab(tab){
+    if (currentTab !== tab) LookAPI.track('switch_tab', tab);
     currentTab = tab;
     ['gallery','studio','fav','me'].forEach(t => {
       const v = document.getElementById('view-' + t);
@@ -212,6 +213,7 @@ window.LookApp = (function(){
     document.getElementById('meLoginBtn')?.addEventListener('click', () => openAuth('login'));
     document.getElementById('mePwdBtn')?.addEventListener('click', () => openAuth('password'));
     document.getElementById('meLogoutBtn')?.addEventListener('click', () => {
+      LookAPI.track('logout', currentUser ? currentUser.username : '');
       LookAPI.setToken('');
       currentUser = null;
       syncUserUI();
@@ -238,6 +240,7 @@ window.LookApp = (function(){
         });
         LookAPI.setToken(data.token);
         currentUser = data.user;
+        LookAPI.track(authMode === 'register' ? 'register' : 'login', currentUser.username);
         authSheet.hidden = true;
         syncUserUI();
         loadMeData();
@@ -309,7 +312,9 @@ window.LookApp = (function(){
     LookGallery.init();
     LookStudio.init();
     loadPublicConfig();
-    loadCurrentUser();
+    loadCurrentUser().finally(() => {
+      LookAPI.track('page_view', location.pathname, document.referrer ? ('来源:' + document.referrer) : '');
+    });
   }
 
   return { init, toast, switchTab, openAuth, onAuthExpired, loadMeData };
