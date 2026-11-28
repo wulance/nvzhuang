@@ -284,27 +284,38 @@ func (o *OpenAIImages) Generate(ctx context.Context, personB64, garmentB64, prom
 		return "", fmt.Errorf("模型 %s 未配置 API Key", o.name)
 	}
 
-	// 针对 GPT-Image 系列：优先走标准多图编辑接口 POST /images/edits + input_fidelity=high，
-	// 直接把人像与服装原图传给模型以高保真锁脸；若中转站不支持该参数或路由再优雅回退。
+	// 针对 GPT-Image 系列：强制走标准多图编辑接口 POST /images/edits + input_fidelity=high，
+	// 直接把人像与服装原图传给模型以高保真锁脸；
+	// 严禁在常规错误时静默回退到纯文生图 /images/generations（否则会导致丢脸/随机画图）。
 	isGPT := strings.Contains(strings.ToLower(o.model), "gpt-image") || strings.Contains(strings.ToLower(o.name), "gpt-image")
 	if isGPT {
 		imgB64, status, rawBody, editErr := o.generateViaEdits(ctx, personB64, garmentB64, prompt, size, true)
 		if editErr == nil && imgB64 != "" {
 			return imgB64, nil
 		}
+		fmt.Printf("[tryon] gpt-image /images/edits (highFidelity=true) failed: status=%d err=%v\n", status, editErr)
+
 		// 部分兼容中转不认识 input_fidelity 参数时，去掉该字段重试一次 /images/edits
-		if (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && strings.Contains(strings.ToLower(rawBody), "input_fidelity") {
-			if retryB64, _, _, retryErr := o.generateViaEdits(ctx, personB64, garmentB64, prompt, size, false); retryErr == nil && retryB64 != "" {
+		if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+			retryB64, retryStatus, _, retryErr := o.generateViaEdits(ctx, personB64, garmentB64, prompt, size, false)
+			if retryErr == nil && retryB64 != "" {
 				return retryB64, nil
 			}
+			fmt.Printf("[tryon] gpt-image /images/edits (highFidelity=false) failed: status=%d err=%v\n", retryStatus, retryErr)
+			return "", retryErr
 		}
 
-		// 若中转站不支持 /images/edits，则回退到 /images/generations（附带视觉特征提取）
+		// 仅当中转站明确返回 404/405 表示不支持 /images/edits 路由时，才回退到 /images/generations
+		if status != http.StatusNotFound && status != http.StatusMethodNotAllowed {
+			_ = rawBody
+			return "", editErr
+		}
+
 		if visualDesc := o.describeVisualFeatures(ctx, personB64, garmentB64); visualDesc != "" {
 			if strings.HasPrefix(prompt, portraitPromptPrefix) {
 				prompt += "\nReference appearance and outfit details: " + visualDesc
 			} else {
-				prompt = fmt.Sprintf("Full-body commercial fashion catalog photograph:\n%s\nStrict requirements:\n1. The adult female model from Image 1 is wearing the complete outfit from Image 2 faithfully.\n2. Fully clothed, modest neckline, standard comfortable fit, elegant posture.\n3. Clean daylight studio, neutral minimal background, photorealistic 8k, crisp fabric textures.\nOutput: ONLY the final dressed-up photograph.", visualDesc)
+				prompt = fmt.Sprintf("Full-body commercial fashion catalog photograph:\n%s\nStrict requirements:\n1. The adult female model from Image 1 is wearing the complete outfit from Image 2 faithfully.\n2. Clean daylight studio, neutral minimal background, photorealistic 8k, crisp fabric textures.\nOutput: ONLY the final dressed-up photograph.", visualDesc)
 			}
 		}
 	}

@@ -29,7 +29,6 @@ try{
       <button type="button" data-tab="me">我的</button>
     </nav>
     <div class="top-right">
-      <a class="pill-btn accent" id="topAdminLink" href="admin.html" hidden>⚙️ 后台</a>
       <button type="button" class="pill-btn" id="topLoginBtn">登录</button>
       <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="切换深浅主题">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
@@ -175,7 +174,6 @@ try{
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="pill-btn ink" id="meLoginBtn">登录账号</button>
-        <a class="pill-btn accent" id="meAdminLink" href="admin.html" hidden>⚙️ 管理后台</a>
         <button type="button" class="pill-btn" id="mePwdBtn" hidden>修改密码</button>
         <button type="button" class="pill-btn" id="meLogoutBtn" hidden>退出</button>
       </div>
@@ -286,6 +284,26 @@ try{
       <div class="status-line err" id="pwdMsg"></div>
       <button type="submit" class="primary-cta">确认修改密码</button>
     </form>
+  </div>
+</div>
+
+<!-- ===== 电商搜同款引导抽屉（保存图片 + 跳转淘宝/拼多多）===== -->
+<div class="sheet-overlay" id="shopSheet" hidden>
+  <div class="sheet-card">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head">
+      <h3 id="shopSheetTitle">🛍 服装图片已准备好</h3>
+      <button type="button" class="pill-btn" id="shopSheetClose" style="height:32px;padding:0 12px">关闭</button>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;align-items:center;text-align:center">
+      <img id="shopSheetPreview" src="" alt="同款参考图" style="max-height:220px;border-radius:12px;border:1px solid var(--bd);object-fit:contain">
+      <p id="shopSheetMsg" style="font-size:13px;color:var(--tx2);line-height:1.6"></p>
+      <p id="shopSheetStatus" style="font-size:12px;color:var(--accent);font-weight:600"></p>
+      <div style="display:flex;gap:8px;width:100%">
+        <button type="button" class="pill-btn" id="shopSheetSaveBtn" style="flex:1;justify-content:center;height:42px">保存图片</button>
+        <button type="button" class="primary-cta" id="shopSheetOpenBtn" style="flex:1.4;height:42px">打开购物 App</button>
+      </div>
+    </div>
   </div>
 </div>
 

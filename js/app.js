@@ -33,36 +33,30 @@ window.LookApp = (function(){
 
   function syncUserUI(){
     const topLogin = document.getElementById('topLoginBtn');
-    const topAdmin = document.getElementById('topAdminLink');
     const meName = document.getElementById('meName');
     const meSub = document.getElementById('meSub');
     const meAvatar = document.getElementById('meAvatar');
     const meLoginBtn = document.getElementById('meLoginBtn');
     const mePwdBtn = document.getElementById('mePwdBtn');
-    const meAdminLink = document.getElementById('meAdminLink');
     const meLogoutBtn = document.getElementById('meLogoutBtn');
     const meAuthedSections = document.getElementById('meAuthedSections');
 
     if (currentUser) {
-      if (topLogin) topLogin.textContent = (currentUser.role === 'admin' ? '👑 ' : '👤 ') + currentUser.username;
-      if (topAdmin) topAdmin.hidden = currentUser.role !== 'admin';
+      if (topLogin) topLogin.textContent = '👤 ' + currentUser.username;
       if (meName) meName.textContent = currentUser.username;
-      if (meSub) meSub.textContent = currentUser.role === 'admin' ? '管理员账号' : '已登录 · 畅享无限试穿';
+      if (meSub) meSub.textContent = '已登录 · 畅享无限试穿';
       if (meAvatar) meAvatar.textContent = currentUser.username.slice(0, 1).toUpperCase();
       if (meLoginBtn) meLoginBtn.hidden = true;
       if (mePwdBtn) mePwdBtn.hidden = false;
-      if (meAdminLink) meAdminLink.hidden = currentUser.role !== 'admin';
       if (meLogoutBtn) meLogoutBtn.hidden = false;
       if (meAuthedSections) meAuthedSections.hidden = false;
     } else {
       if (topLogin) topLogin.textContent = '登录';
-      if (topAdmin) topAdmin.hidden = true;
       if (meName) meName.textContent = '未登录';
       if (meSub) meSub.textContent = '登录后解锁 AI 试穿、常用人像与云端记录';
       if (meAvatar) meAvatar.textContent = '?';
       if (meLoginBtn) meLoginBtn.hidden = false;
       if (mePwdBtn) mePwdBtn.hidden = true;
-      if (meAdminLink) meAdminLink.hidden = true;
       if (meLogoutBtn) meLogoutBtn.hidden = true;
       if (meAuthedSections) meAuthedSections.hidden = true;
     }
