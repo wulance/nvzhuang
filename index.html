@@ -1883,7 +1883,7 @@ $('#mimg').addEventListener('touchend',e=>{if(tx===null)return;const dx=e.change
 
   async function saveHistoryResult(imageB64, imageMime, responseData, selectedGarment){
     const createdAt = Date.now();
-    const randomId = crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+    const randomId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : Math.random().toString(36).slice(2);
     const isUpload = selectedGarment && selectedGarment.source === 'upload';
     const record = {
       id: `${createdAt}-${randomId}`,
@@ -3810,12 +3810,18 @@ $('#mimg').addEventListener('touchend',e=>{if(tx===null)return;const dx=e.change
       showResultVersion(0);
       // 滚动到结果
       aiResultImg.scrollIntoView({behavior:'smooth', block:'center'});
-      try{
-        await saveHistoryResult(aiResultInfo.b64, aiResultInfo.mime, data.data, selectedGarment);
-        showHint(isGPT ? t('aiSuccessGPT') : (isComfy ? t('aiSuccessComfy') : t('historySaved')));
-      }catch(_){
-        // 本机存储失败不影响本次生成结果的查看和下载。
-        showTryonError(t('historySaveFailed'));
+      if (authState.token) {
+        // 已登录用户由服务端自动保存云端生成记录；本地 IndexedDB 仅作可选缓存，失败不弹窗报错
+        showHint(isGPT ? t('aiSuccessGPT') : (isComfy ? t('aiSuccessComfy') : '换装完成，已保存到生成记录'));
+        saveHistoryResult(aiResultInfo.b64, aiResultInfo.mime, data.data, selectedGarment).catch(() => {});
+      } else {
+        try{
+          await saveHistoryResult(aiResultInfo.b64, aiResultInfo.mime, data.data, selectedGarment);
+          showHint(isGPT ? t('aiSuccessGPT') : (isComfy ? t('aiSuccessComfy') : t('historySaved')));
+        }catch(_){
+          // 本机存储失败不影响本次生成结果的查看和下载。
+          showTryonError(t('historySaveFailed'));
+        }
       }
     }catch(_){
       // 不把包含第三方响应细节的错误写入浏览器控制台，避免误带敏感配置。
