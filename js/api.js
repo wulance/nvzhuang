@@ -139,6 +139,32 @@ window.LookAPI = (function(){
     return blob;
   }
 
+  function isIOS(){
+    return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function isAndroid(){
+    return /Android/i.test(navigator.userAgent);
+  }
+
+  function dataUrlToBlob(dataUrl){
+    const parts = String(dataUrl).split(',');
+    const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+    const bin = atob(parts[1] || '');
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return new Blob([arr], { type: mime });
+  }
+
+  function blobToDataUrl(blob){
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => resolve(String(fr.result || ''));
+      fr.onerror = () => reject(new Error('读取图片失败'));
+      fr.readAsDataURL(blob);
+    });
+  }
+
   function triggerBlobDownload(blob, filename){
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -148,6 +174,19 @@ window.LookAPI = (function(){
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  async function tryNativeShareImage(blob, filename){
+    try {
+      const file = new File([blob], filename, { type: blob.type || 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file], title: filename });
+        return true;
+      }
+    } catch(err) {
+      if (err && err.name === 'AbortError') return true;
+    }
+    return false;
   }
 
   const SHOP_TARGETS = {
@@ -163,7 +202,7 @@ window.LookAPI = (function(){
     },
   };
 
-  let shopState = { platform: 'taobao', blob: null, filename: 'look.png', isMobile: false };
+  let shopState = { mode: 'shop', platform: 'taobao', blob: null, filename: 'look.png', isMobile: false };
   let shopBound = false;
 
   function bindShopSheet(){
@@ -172,13 +211,19 @@ window.LookAPI = (function(){
     const sheet = document.getElementById('shopSheet');
     document.getElementById('shopSheetClose')?.addEventListener('click', () => { if (sheet) sheet.hidden = true; });
     sheet?.addEventListener('click', e => { if (e.target === sheet) sheet.hidden = true; });
-    document.getElementById('shopSheetSaveBtn')?.addEventListener('click', () => {
-      if (shopState.blob) {
-        triggerBlobDownload(shopState.blob, shopState.filename);
-        window.LookApp?.toast('已重新触发图片保存');
-      }
+    document.getElementById('shopSheetSaveBtn')?.addEventListener('click', async () => {
+      if (!shopState.blob) return;
+      triggerBlobDownload(shopState.blob, shopState.filename);
+      window.LookApp?.toast('已触发下载');
     });
-    document.getElementById('shopSheetOpenBtn')?.addEventListener('click', () => {
+    document.getElementById('shopSheetOpenBtn')?.addEventListener('click', async () => {
+      if (shopState.mode === 'save') {
+        if (shopState.blob) {
+          const shared = await tryNativeShareImage(shopState.blob, shopState.filename);
+          if (!shared) window.LookApp?.toast('请直接长按上方图片 → 点「存储到照片」');
+        }
+        return;
+      }
       const target = SHOP_TARGETS[shopState.platform] || SHOP_TARGETS.taobao;
       if (shopState.isMobile) {
         window.location.href = target.mobileUrl;
@@ -188,12 +233,57 @@ window.LookAPI = (function(){
     });
   }
 
-  // 淘宝 / 拼多多搜同款（转 PNG 保存 + 复制剪贴板 + 引导抽屉 + 自动唤起 App / 打开网页）
+  // 高清图保存（桌面/安卓直接 Blob 下载；iOS 优先系统分享存相册，HTTP 下弹出长按存相册抽屉）
+  async function saveImage(imgSrc, filename = 'LookStudio.png'){
+    bindShopSheet();
+    const safeName = String(filename || 'LookStudio.png').replace(/[^\w.\-\u4e00-\u9fff]/g, '-');
+    let blob;
+    let previewUrl = imgSrc;
+    try {
+      if (String(imgSrc).startsWith('data:')) {
+        blob = dataUrlToBlob(imgSrc);
+      } else {
+        const resp = await fetch(imgSrc);
+        blob = await resp.blob();
+        previewUrl = await blobToDataUrl(blob);
+      }
+    } catch(_) {
+      window.LookApp?.toast('图片准备失败，请重试');
+      return;
+    }
+
+    if (isIOS()) {
+      // HTTPS 下直接调起 iOS 系统分享菜单（可一键点「存储图像」进照片 App）
+      if (await tryNativeShareImage(blob, safeName)) return;
+
+      // HTTP 下 iOS Safari 只能通过长按图片「存储到照片」存入相册
+      shopState = { mode: 'save', platform: '', blob, filename: safeName, isMobile: true };
+      const sheet = document.getElementById('shopSheet');
+      if (sheet) {
+        document.getElementById('shopSheetPreview').src = previewUrl;
+        document.getElementById('shopSheetTitle').textContent = '💾 保存高清图到相册';
+        document.getElementById('shopSheetMsg').textContent = 'iPhone 浏览器限制网页直接写入相册：请「长按上方图片」→ 点击「存储到照片」即可保存到系统相册。';
+        document.getElementById('shopSheetStatus').textContent = '提示：点击左下角可下载到「文件」App';
+        const openBtn = document.getElementById('shopSheetOpenBtn');
+        openBtn.hidden = true;
+        document.getElementById('shopSheetSaveBtn').textContent = '下载到「文件」';
+        sheet.hidden = false;
+      }
+      return;
+    }
+
+    triggerBlobDownload(blob, safeName);
+    window.LookApp?.toast('已开始下载高清图');
+  }
+
+  // 淘宝 / 拼多多搜同款
   async function searchEcommerce(platform, imgSrc, filename){
     bindShopSheet();
     const key = platform === 'pinduoduo' || platform === 'pdd' ? 'pdd' : 'taobao';
     const target = SHOP_TARGETS[key];
-    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const ios = isIOS();
+    const android = isAndroid();
+    const isMobile = ios || android;
     const pngName = String(filename || `${key}-look.png`).replace(/\.(webp|jpe?g)$/i, '.png');
 
     // 桌面端必须在 await 之前同步打开新标签，防止浏览器拦截弹窗
@@ -202,28 +292,34 @@ window.LookAPI = (function(){
     }
 
     let blob = null;
+    let previewUrl = imgSrc;
     let copied = false;
     let downloaded = false;
     try {
       blob = await sourceToPngBlob(imgSrc);
-      if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
-        try {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          copied = true;
-        } catch(_) {}
+      previewUrl = await blobToDataUrl(blob);
+      if (!ios) {
+        if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+            copied = true;
+          } catch(_) {}
+        }
+        triggerBlobDownload(blob, pngName);
+        downloaded = true;
       }
-      triggerBlobDownload(blob, pngName);
-      downloaded = true;
     } catch(_) {
       try {
         const resp = await fetch(imgSrc);
         blob = await resp.blob();
-        triggerBlobDownload(blob, pngName);
-        downloaded = true;
+        if (!ios) {
+          triggerBlobDownload(blob, pngName);
+          downloaded = true;
+        }
       } catch(_) {}
     }
 
-    shopState = { platform: key, blob, filename: pngName, isMobile };
+    shopState = { mode: 'shop', platform: key, blob, filename: pngName, isMobile };
 
     const sheet = document.getElementById('shopSheet');
     if (sheet) {
@@ -232,24 +328,31 @@ window.LookAPI = (function(){
       const msg = document.getElementById('shopSheetMsg');
       const status = document.getElementById('shopSheetStatus');
       const openBtn = document.getElementById('shopSheetOpenBtn');
-      if (preview) preview.src = imgSrc;
+      const saveBtn = document.getElementById('shopSheetSaveBtn');
+      if (preview) preview.src = previewUrl;
       if (title) title.textContent = `${key === 'pdd' ? '🛒' : '🛍'} ${target.name}搜同款`;
-      if (msg) {
-        msg.textContent = isMobile
-          ? `图片已为您准备好（iPhone 也可长按上方图片存到相册）。点击下方按钮打开${target.name} App，点搜索栏相机图标即可拍立淘/拍照搜同款。`
-          : `已为您打开${target.name}网页并保存服装图片，点击搜索框相机图标上传刚保存的图片（或直接 Ctrl+V 粘贴）即可搜同款。`;
+      if (openBtn) {
+        openBtn.hidden = false;
+        openBtn.textContent = isMobile ? `打开${target.name} App` : `打开${target.name}网页`;
       }
-      if (status) {
-        status.textContent = downloaded
-          ? (copied ? '✓ 图片已下载并复制到剪贴板' : '✓ 图片已触发下载（手机端也可长按上图保存）')
-          : '请长按上方图片保存到相册，再打开购物 App 搜同款';
+      if (saveBtn) saveBtn.textContent = ios ? '下载到「文件」' : '重新下载图片';
+
+      if (ios) {
+        if (msg) msg.textContent = `第 1 步：长按上方图片 → 点「存储到照片」保存到相册。\n第 2 步：点下方「打开${target.name} App」，点搜索栏相机图标选刚存的照片即可搜同款。`;
+        if (status) status.textContent = '✨ iPhone 长按上方图片可直接存入「照片」相册';
+      } else if (android) {
+        if (msg) msg.textContent = `图片已自动保存，即将为您唤起${target.name} App；若未自动跳转，请点击下方按钮打开，点搜索栏相机图标选图即可搜同款。`;
+        if (status) status.textContent = downloaded ? '✓ 图片已自动保存到手机' : '请长按上方图片保存后再打开 App';
+      } else {
+        if (msg) msg.textContent = `已为您打开${target.name}网页并保存服装图片，点击搜索框相机图标上传刚保存的图片（或直接 Ctrl+V 粘贴）即可搜同款。`;
+        if (status) status.textContent = downloaded ? (copied ? '✓ 图片已下载并复制到剪贴板' : '✓ 图片已下载到本地') : '请点击下方按钮手动保存图片';
       }
-      if (openBtn) openBtn.textContent = isMobile ? `打开${target.name} App` : `打开${target.name}网页`;
       sheet.hidden = false;
     }
 
-    if (isMobile) {
-      setTimeout(() => { window.location.href = target.mobileUrl; }, 350);
+    // 安卓可直接自动唤起 App；iOS 留给用户先长按存到「照片」再一键点击跳转，防止还没存图就跳走
+    if (android) {
+      setTimeout(() => { window.location.href = target.mobileUrl; }, 400);
     }
   }
 
@@ -266,6 +369,7 @@ window.LookAPI = (function(){
     resolveResultImageInfo,
     createResultImageDataUrl,
     prepareImageDataUrl,
+    saveImage,
     searchEcommerce,
   };
 })();

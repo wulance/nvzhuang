@@ -357,10 +357,7 @@ window.LookStudio = (function(){
     });
     document.getElementById('downloadResultBtn')?.addEventListener('click', () => {
       const cur = versions[verIdx]; if (!cur) return;
-      const a = document.createElement('a');
-      a.href = cur.dataUrl;
-      a.download = `LookStudio-${Date.now()}.${cur.info.extension}`;
-      a.click();
+      LookAPI.saveImage(cur.dataUrl, `LookStudio-${Date.now()}.${cur.info.extension}`);
     });
     document.getElementById('resultTaobaoBtn')?.addEventListener('click', () => {
       const cur = versions[verIdx]; if (cur) LookAPI.searchEcommerce('taobao', cur.dataUrl, `taobao-look-${Date.now()}.png`);

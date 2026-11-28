@@ -369,6 +369,11 @@ window.LookGallery = (function(){
       document.getElementById('detailFavBtn').textContent = on ? '♥ 已收藏' : '♡ 收藏';
       renderGrid();
     });
+    document.getElementById('detailDlLink')?.addEventListener('click', e => {
+      if (!activeDetail) return;
+      e.preventDefault();
+      LookAPI.saveImage(itemFull(activeDetail.item), `${activeDetail.item.id}.png`);
+    });
     document.getElementById('detailTaobaoBtn')?.addEventListener('click', () => {
       if (activeDetail) LookAPI.searchEcommerce('taobao', itemFull(activeDetail.item), `taobao-${activeDetail.item.id}.webp`);
     });
