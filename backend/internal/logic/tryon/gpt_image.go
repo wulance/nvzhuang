@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"os"
 	"strings"
 	"time"
@@ -184,16 +186,120 @@ func (o *OpenAIImages) describeVisualFeatures(ctx context.Context, personB64, ga
 	return ""
 }
 
+// generateViaEdits 使用 OpenAI 标准多图编辑接口 POST /images/edits（multipart/form-data）。
+// 相比 /images/generations，/images/edits 会把人像与服装原图作为真实视觉输入传给模型，
+// 并支持 input_fidelity=high 显著提升人脸与身份还原度。
+func (o *OpenAIImages) generateViaEdits(ctx context.Context, personB64, garmentB64, prompt, size string, highFidelity bool) (string, int, string, error) {
+	personMIME, personRaw := providerReferenceParts(personB64)
+	garmentMIME, garmentRaw := providerReferenceParts(garmentB64)
+
+	personBytes, err := base64.StdEncoding.DecodeString(personRaw)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("人像 base64 解码失败")
+	}
+	garmentBytes, err := base64.StdEncoding.DecodeString(garmentRaw)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("服装 base64 解码失败")
+	}
+
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+
+	writeImagePart := func(fieldName, baseName, mimeType string, raw []byte) error {
+		ext := ".png"
+		switch mimeType {
+		case "image/jpeg":
+			ext = ".jpg"
+		case "image/webp":
+			ext = ".webp"
+		}
+		h := make(textproto.MIMEHeader)
+		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s%s"`, fieldName, baseName, ext))
+		h.Set("Content-Type", mimeType)
+		part, err := writer.CreatePart(h)
+		if err != nil {
+			return err
+		}
+		_, err = part.Write(raw)
+		return err
+	}
+
+	if err := writeImagePart("image[]", "person", personMIME, personBytes); err != nil {
+		return "", 0, "", err
+	}
+	if err := writeImagePart("image[]", "garment", garmentMIME, garmentBytes); err != nil {
+		return "", 0, "", err
+	}
+	_ = writer.WriteField("model", o.model)
+	_ = writer.WriteField("prompt", prompt)
+	_ = writer.WriteField("size", normalizeOpenAISize(size))
+	_ = writer.WriteField("quality", "high")
+	if highFidelity {
+		_ = writer.WriteField("input_fidelity", "high")
+	}
+	if err := writer.Close(); err != nil {
+		return "", 0, "", err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "POST", o.baseURL+"/images/edits", &buf)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("模型服务请求创建失败")
+	}
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+o.apiKey)
+
+	resp, err := o.client.Do(req)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("无法连接模型服务")
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", resp.StatusCode, string(respBody), fmt.Errorf("图像编辑 API 错误 (status %d): %s", resp.StatusCode, truncate(string(respBody), 500))
+	}
+
+	var result gptImageResponse
+	if err := json.Unmarshal(respBody, &result); err != nil {
+		return "", resp.StatusCode, string(respBody), err
+	}
+	if result.Error != nil {
+		return "", resp.StatusCode, string(respBody), fmt.Errorf("图像 API 错误: %s", result.Error.Message)
+	}
+	if len(result.Data) == 0 {
+		return "", resp.StatusCode, string(respBody), fmt.Errorf("图像 API 未返回图片")
+	}
+	if result.Data[0].B64JSON != "" {
+		return result.Data[0].B64JSON, resp.StatusCode, "", nil
+	}
+	if result.Data[0].URL != "" {
+		b64, dlErr := o.downloadImage(ctx, result.Data[0].URL)
+		return b64, resp.StatusCode, "", dlErr
+	}
+	return "", resp.StatusCode, string(respBody), fmt.Errorf("图像 API 返回格式无法解析")
+}
+
 func (o *OpenAIImages) Generate(ctx context.Context, personB64, garmentB64, prompt, size string) (string, error) {
 	if o.apiKey == "" {
 		return "", fmt.Errorf("模型 %s 未配置 API Key", o.name)
 	}
 
-	// 针对 GPT-Image 系列：由于 OpenAI / 中转站生图接口会静默忽略 image[] 传参，
-	// 此处先通过极速视觉分析提取人像神态与服装精确单品特征，再透传给 GPT-Image-2，
-	// 确保衣服款式 100% 对齐、人脸神貌高度匹配。
+	// 针对 GPT-Image 系列：优先走标准多图编辑接口 POST /images/edits + input_fidelity=high，
+	// 直接把人像与服装原图传给模型以高保真锁脸；若中转站不支持该参数或路由再优雅回退。
 	isGPT := strings.Contains(strings.ToLower(o.model), "gpt-image") || strings.Contains(strings.ToLower(o.name), "gpt-image")
 	if isGPT {
+		imgB64, status, rawBody, editErr := o.generateViaEdits(ctx, personB64, garmentB64, prompt, size, true)
+		if editErr == nil && imgB64 != "" {
+			return imgB64, nil
+		}
+		// 部分兼容中转不认识 input_fidelity 参数时，去掉该字段重试一次 /images/edits
+		if (status == http.StatusBadRequest || status == http.StatusUnprocessableEntity) && strings.Contains(strings.ToLower(rawBody), "input_fidelity") {
+			if retryB64, _, _, retryErr := o.generateViaEdits(ctx, personB64, garmentB64, prompt, size, false); retryErr == nil && retryB64 != "" {
+				return retryB64, nil
+			}
+		}
+
+		// 若中转站不支持 /images/edits，则回退到 /images/generations（附带视觉特征提取）
 		if visualDesc := o.describeVisualFeatures(ctx, personB64, garmentB64); visualDesc != "" {
 			if strings.HasPrefix(prompt, portraitPromptPrefix) {
 				prompt += "\nReference appearance and outfit details: " + visualDesc

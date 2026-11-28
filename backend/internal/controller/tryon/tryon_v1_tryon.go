@@ -6,6 +6,8 @@ package tryon
 
 import (
 	"context"
+	"encoding/base64"
+	"time"
 
 	"github.com/gogf/gf/v2/net/ghttp"
 
@@ -14,6 +16,7 @@ import (
 	"backend/internal/logic/tryon"
 	"backend/internal/middleware"
 	"backend/internal/security"
+	"backend/internal/store"
 )
 
 type ControllerV1 struct{}
@@ -34,8 +37,11 @@ func (c *ControllerV1) Tryon(ctx context.Context, req *v1.TryonReq) (res *v1.Try
 	}
 	secService := security.GetService()
 	imgLimits := imagevalidate.LoadImageLimits(ctx)
+	authUser := middleware.GetAuthUser(ctx)
+	appStore := store.Global()
 	var clientConfig *tryon.ModelConfig
-	if req.ClientConfig != nil {
+	// 普通用户禁止自定义模型与 API Key，必须使用管理员在后台配置的模型渠道
+	if req.ClientConfig != nil && (authUser == nil || authUser.Role == store.RoleAdmin) {
 		clientConfig = &tryon.ModelConfig{
 			Name:     "browser-custom",
 			Provider: req.ClientConfig.Provider,
@@ -76,10 +82,12 @@ func (c *ControllerV1) Tryon(ctx context.Context, req *v1.TryonReq) (res *v1.Try
 		}
 	}
 
-	// 3. 检查并原子扣减每日调用额度
-	if !secService.DailyQuotaTracker.CheckAndDeduct(principalID) {
-		middleware.WriteAPIError(r, security.ErrDailyQuotaExceeded)
-		return nil, nil
+	// 3. 仅在无多用户 SQLite 账户体系的旧模式下检查内存每日额度；多用户模式下不限制额度
+	if appStore == nil {
+		if !secService.DailyQuotaTracker.CheckAndDeduct(principalID) {
+			middleware.WriteAPIError(r, security.ErrDailyQuotaExceeded)
+			return nil, nil
+		}
 	}
 
 	// 4. 并发控制（单 Token 并发与全局并发）
@@ -90,6 +98,7 @@ func (c *ControllerV1) Tryon(ctx context.Context, req *v1.TryonReq) (res *v1.Try
 	}
 	defer release()
 
+	t0 := time.Now()
 	imageB64, model, prompt, err := tryon.DoTryonWithValidatedPose(
 		ctx,
 		personImg,
@@ -100,7 +109,11 @@ func (c *ControllerV1) Tryon(ctx context.Context, req *v1.TryonReq) (res *v1.Try
 		poseID,
 		clientConfig,
 	)
+	elapsedMs := time.Since(t0).Milliseconds()
 	if err != nil {
+		if appStore != nil && authUser != nil {
+			appStore.RecordUsage(ctx, authUser.ID, authUser.Username, req.Model, model, "failed", elapsedMs, err.Error())
+		}
 		if poseID != "" {
 			middleware.WriteAPIError(r, security.NewAPIError(502, 50206, "portrait_generation_failed", "写真生成失败，请检查图像模型后手动重试"))
 			return nil, nil
@@ -109,7 +122,17 @@ func (c *ControllerV1) Tryon(ctx context.Context, req *v1.TryonReq) (res *v1.Try
 	}
 	imageMIME, err := tryon.DetectGeneratedImageMIME(imageB64)
 	if err != nil {
+		if appStore != nil && authUser != nil {
+			appStore.RecordUsage(ctx, authUser.ID, authUser.Username, req.Model, model, "failed", elapsedMs, err.Error())
+		}
 		return nil, err
+	}
+	if appStore != nil && authUser != nil {
+		var savedFile string
+		if rawImg, decErr := base64.StdEncoding.DecodeString(imageB64); decErr == nil && len(rawImg) > 0 {
+			savedFile, _ = appStore.SaveMediaFile("generations", "tryon", imageMIME, rawImg)
+		}
+		appStore.RecordUsageWithImage(ctx, authUser.ID, authUser.Username, req.Model, model, "", "", "success", elapsedMs, "", savedFile)
 	}
 	return &v1.TryonRes{
 		Image:  imageB64,

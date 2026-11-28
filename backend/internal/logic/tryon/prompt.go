@@ -1,11 +1,9 @@
 // Package tryon 换装提示词模板，针对不同模型优化
 package tryon
 
-// BuildGPTSafety 构建 GPT-Image 专用的防封控安全提示词
+// BuildGPTSafety 构建 GPT-Image 专用的高保真锁脸 + 零改款虚拟试衣提示词
 func BuildGPTSafety(lang string) string {
-	if lang == "zh" {
-		return gptSafetyZhPrompt
-	}
+	// GPT-Image 在 /images/edits 模式下对英文精确编辑指令的服装与五官还原度更稳定
 	return gptSafetyEnPrompt
 }
 
@@ -28,25 +26,25 @@ func BuildDefault(lang string) string {
 	return enPrompt
 }
 
-// gptSafetyEnPrompt GPT-Image-2 专用英文防封控安全提示词
-const gptSafetyEnPrompt = `Task: Professional commercial fashion virtual try-on photograph.
+// gptSafetyEnPrompt GPT-Image 专用英文高保真锁脸 + 零改款换装提示词
+const gptSafetyEnPrompt = `Task: High-fidelity commercial fashion virtual try-on photo editing. Dress the EXACT person from Image 1 in the EXACT outfit from Image 2.
 
 Strict Requirements:
-1. Model Identity: Maintain the adult female model from Image 1 - faithfully preserve her facial features, ethnic identity, eye shape, smile, skin tone, and hairstyle. Keep her identity consistent.
-2. Wardrobe: Dress her in the exact clothing and accessories shown in Image 2. Faithfully reproduce the colors, fabric textures, patterns, and silhouette.
-3. Safety & Fit: Professional high-end commercial lookbook standard. Fully clothed, modest neckline, standard tailored fit, upright standing posture, non-revealing.
-4. Composition: Clean bright studio lighting, neutral minimal background, photorealistic 8k, high detail fashion editorial photograph.
+1. Exact Identity Lock (Highest Priority): The person MUST be the exact same individual from Image 1. Preserve her exact facial geometry, eyes, eyebrows, nose, lips, jawline, facial proportions, skin tone, age, hairstyle, hair color, and natural expression faithfully. Do NOT replace or alter her face.
+2. Zero-Redesign Wardrobe Lock (Highest Priority): Transfer the EXACT garment and accessories from Image 2 onto the person with 1:1 fidelity. Preserve the exact neckline, collar, sleeve length, hem/skirt/pant length, cut, silhouette, fit, colors, fabric texture, weave/lace/pleats, print patterns, buttons, and accessories. Do NOT redesign, simplify, cover up, lengthen, shorten, or add/remove extra layers or items.
+3. Natural Fit & Drape: The clothing must drape naturally on her body contours with realistic fabric folds, shadows, and highlights matching natural studio lighting.
+4. Photographic Realism: Clean neutral fashion editorial background, natural skin texture, crisp garment details, high-resolution photorealistic photograph.
 
 Output: ONLY the final dressed-up photograph.`
 
-// gptSafetyZhPrompt GPT-Image-2 专用中文防封控安全提示词
-const gptSafetyZhPrompt = `任务：专业商业时尚虚拟试衣摄影。
+// gptSafetyZhPrompt GPT-Image 专用中文强锁脸 + 防封控安全提示词
+const gptSafetyZhPrompt = `任务：高保真虚拟试衣图像编辑。让第一张图片中的同一位人物完整穿上第二张图片中的服装。
 
 严格要求：
-1. 模特身份：保持第一张图片中的成年女性模特身份——忠实保留其面部特征、种族相貌、眼部轮廓、肤色与发型，保持人物相貌风格一致。
-2. 服装穿搭：让人物完整穿上第二张图片中展示的服装与配饰，忠实还原服装的色彩、面料质感、图案与款式剪裁。
-3. 安全与合规：采用高端商业型录摄影标准。穿着完整端庄，标准合身剪裁，端正站姿，避免过度露肤与暴露。
-4. 画面效果：纯净明亮的商业影棚光照，简洁中性背景，逼真细节与质感，专业时尚画册品质。
+1. 严格锁定人物身份（最高优先级）：生成的人物必须是第一张图中的同一个人，忠实锁定其五官轮廓、脸型、眼型、鼻型、唇形、肤色、年龄感、自然神态与原始发型发色，严禁换脸或替换成通用网红脸/模特脸。
+2. 服装精准迁移：仅替换人物身上的穿着，完整穿上第二张图展示的服装与配饰，精准还原服装颜色、面料质感、花纹、领型、袖长与廓形剪裁，自然贴合身形并呈现真实褶皱。
+3. 安全与合规：采用高端商业时尚型录标准，穿着完整端庄，标准合身剪裁，自然端正站姿，避免过度露肤。
+4. 真实质感：保留自然真实的皮肤纹理与柔和光线，简洁干净背景，逼真摄影画质。
 
 输出：仅输出最终的完整着装照片。`
 

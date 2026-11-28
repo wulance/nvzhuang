@@ -22,7 +22,7 @@ func (m *RateLimitMiddleware) Handler(r *ghttp.Request) {
 		r.Middleware.Next()
 		return
 	}
-	if r.URL.Path != "/tryon" {
+	if !isProtectedTryonPath(r.URL.Path) {
 		r.Middleware.Next()
 		return
 	}

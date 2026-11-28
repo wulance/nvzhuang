@@ -11,6 +11,7 @@ import (
 	"github.com/gogf/gf/v2/os/gfile"
 
 	"backend/internal/configenv"
+	adminController "backend/internal/controller/admin"
 	"backend/internal/controller/hello"
 	"backend/internal/controller/mobile"
 	"backend/internal/controller/tryon"
@@ -20,6 +21,7 @@ import (
 	"backend/internal/middleware"
 	"backend/internal/observability"
 	"backend/internal/security"
+	"backend/internal/store"
 )
 
 // InitConfigFallback 检查并保障配置文件就绪：
@@ -75,6 +77,12 @@ var (
 			}
 			todos.EnsureTable(ctx)
 
+			appStore, err := store.InitGlobal(ctx, "")
+			if err != nil {
+				return err
+			}
+			defer appStore.Close()
+
 			secService, err := security.InitService(ctx)
 			if err != nil {
 				return err
@@ -108,6 +116,7 @@ var (
 					hello.NewV1(),
 					tryon.NewV1(),
 				)
+				adminController.New().RegisterRoutes(group)
 				mobile.New().RegisterRoutes(group)
 				voiceController.New().RegisterRoutes(group)
 				observabilityService.RegisterRoutes(group)

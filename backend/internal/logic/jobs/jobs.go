@@ -22,20 +22,21 @@ import (
 )
 
 type TryonJob struct {
-	ID              string `json:"id"`
-	Status          string `json:"status"` // queued | processing | success | failed
-	Progress        int    `json:"progress"`
-	ResultURL       string `json:"result_url,omitempty"`
-	GarmentID       string `json:"garment_id"`
-	GarmentImageURL string `json:"garment_image_url,omitempty"`
-	PersonFileID    string `json:"person_file_id,omitempty"`
-	PortraitID      string `json:"portrait_id,omitempty"`
-	PersonImageURL  string `json:"person_image_url,omitempty"`
-	ModelKey        string `json:"model_key"`
-	Size            string `json:"size"`
-	KeepFace        bool   `json:"keep_face"`
-	CreatedAt       string `json:"created_at"`
-	ErrorMessage    string `json:"error_message,omitempty"`
+	ID              string    `json:"id"`
+	Status          string    `json:"status"` // queued | processing | success | failed
+	Progress        int       `json:"progress"`
+	ResultURL       string    `json:"result_url,omitempty"`
+	GarmentID       string    `json:"garment_id"`
+	GarmentImageURL string    `json:"garment_image_url,omitempty"`
+	PersonFileID    string    `json:"person_file_id,omitempty"`
+	PortraitID      string    `json:"portrait_id,omitempty"`
+	PersonImageURL  string    `json:"person_image_url,omitempty"`
+	ModelKey        string    `json:"model_key"`
+	Size            string    `json:"size"`
+	KeepFace        bool      `json:"keep_face"`
+	CreatedAt       string    `json:"created_at"`
+	ErrorMessage    string    `json:"error_message,omitempty"`
+	createdTime     time.Time `json:"-"`
 }
 
 type UploadedFile struct {
@@ -44,12 +45,20 @@ type UploadedFile struct {
 	CreatedAt time.Time
 }
 
+const (
+	maxUploadedFiles = 200
+	uploadTTL        = 2 * time.Hour
+	maxStoredJobs    = 500
+	maxAsyncWorkers  = 4
+)
+
 var (
 	jobsMutex    sync.RWMutex
 	jobsStore    = make(map[string]*TryonJob)
 	uploadsMutex sync.RWMutex
 	uploadsStore = make(map[string]*UploadedFile)
-	httpClient   = &http.Client{Timeout: 12 * time.Second}
+	httpClient   = tryon.NewSafeHTTPClient(12 * time.Second)
+	asyncJobSem  = make(chan struct{}, maxAsyncWorkers)
 )
 
 func generateID(prefix string) string {
@@ -71,12 +80,26 @@ func SaveUploadedFile(data []byte, mimeType string) (string, error) {
 	uploadsMutex.Lock()
 	defer uploadsMutex.Unlock()
 
-	// 清理超过 2 小时的临时上传
+	// 清理超过 2 小时的临时上传，并在超出容量上限时淘汰最早记录
 	now := time.Now()
 	for k, v := range uploadsStore {
-		if now.Sub(v.CreatedAt) > 2*time.Hour {
+		if now.Sub(v.CreatedAt) > uploadTTL {
 			delete(uploadsStore, k)
 		}
+	}
+	for len(uploadsStore) >= maxUploadedFiles {
+		var oldestKey string
+		var oldestTime time.Time
+		for k, v := range uploadsStore {
+			if oldestKey == "" || v.CreatedAt.Before(oldestTime) {
+				oldestKey = k
+				oldestTime = v.CreatedAt
+			}
+		}
+		if oldestKey == "" {
+			break
+		}
+		delete(uploadsStore, oldestKey)
 	}
 
 	uploadsStore[id] = &UploadedFile{
@@ -117,6 +140,7 @@ func CreateJob(
 		size = "1024x1536"
 	}
 
+	now := time.Now()
 	job := &TryonJob{
 		ID:              generateID("job"),
 		Status:          "queued",
@@ -129,21 +153,57 @@ func CreateJob(
 		ModelKey:        modelKey,
 		Size:            size,
 		KeepFace:        keepFace,
-		CreatedAt:       time.Now().Format(time.RFC3339),
+		CreatedAt:       now.Format(time.RFC3339),
+		createdTime:     now,
 	}
 
 	jobsMutex.Lock()
-	// 控制内存最多存储 500 个任务
-	if len(jobsStore) > 500 {
-		for k := range jobsStore {
-			delete(jobsStore, k)
+	// 控制内存最多存储 maxStoredJobs 个任务，优先淘汰最早已结束的任务
+	for len(jobsStore) >= maxStoredJobs {
+		var evictKey string
+		var evictTime time.Time
+		for k, v := range jobsStore {
+			if v.Status == "success" || v.Status == "failed" {
+				if evictKey == "" || v.createdTime.Before(evictTime) {
+					evictKey = k
+					evictTime = v.createdTime
+				}
+			}
+		}
+		if evictKey == "" {
+			for k, v := range jobsStore {
+				if evictKey == "" || v.createdTime.Before(evictTime) {
+					evictKey = k
+					evictTime = v.createdTime
+				}
+			}
+		}
+		if evictKey == "" {
 			break
 		}
+		delete(jobsStore, evictKey)
 	}
 	jobsStore[job.ID] = job
 	jobsMutex.Unlock()
 
 	return job
+}
+
+// ExecuteJobAsync 在有界后台工作池中异步执行换装任务，避免长连接超时。
+func ExecuteJobAsync(ctx context.Context, job *TryonJob, clientConfig *tryon.ModelConfig, onDone func()) {
+	bgCtx := context.WithoutCancel(ctx)
+	go func() {
+		asyncJobSem <- struct{}{}
+		defer func() {
+			<-asyncJobSem
+			if onDone != nil {
+				onDone()
+			}
+		}()
+		runCtx, cancel := context.WithTimeout(bgCtx, 5*time.Minute)
+		defer cancel()
+		ExecuteJob(runCtx, job, clientConfig)
+	}()
 }
 
 // GetJob 查询任务状态
@@ -155,22 +215,41 @@ func GetJob(id string) (*TryonJob, bool) {
 }
 
 func readLocalAssetIfExists(input string) ([]byte, bool) {
-	candidates := []string{input, filepath.Join("..", input)}
-	if u, err := url.Parse(input); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-		cleanPath := strings.TrimPrefix(u.Path, "/nvzhuang/")
-		cleanPath = strings.TrimPrefix(cleanPath, "/")
-		cleanNoAssets := strings.TrimPrefix(cleanPath, "assets/")
-		cleanNoAssets = strings.TrimPrefix(cleanNoAssets, "/")
-		candidates = append(candidates,
-			filepath.Join("assets", cleanNoAssets),
-			filepath.Join("..", "assets", cleanNoAssets),
-			cleanPath,
-			filepath.Join("..", cleanPath),
-		)
+	relPath := strings.TrimSpace(input)
+	if relPath == "" || strings.ContainsRune(relPath, '\x00') {
+		return nil, false
 	}
-	for _, p := range candidates {
-		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-			data, err := os.ReadFile(p)
+	if u, err := url.Parse(relPath); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+		relPath = u.Path
+	} else if filepath.IsAbs(relPath) {
+		return nil, false
+	}
+
+	relPath = strings.TrimPrefix(relPath, "/nvzhuang/")
+	relPath = strings.TrimPrefix(relPath, "/")
+	relPath = strings.TrimPrefix(relPath, "assets/")
+	relPath = strings.TrimPrefix(relPath, "/")
+	cleaned := filepath.Clean(relPath)
+	if cleaned == "." || cleaned == "" || strings.HasPrefix(cleaned, "..") || filepath.IsAbs(cleaned) {
+		return nil, false
+	}
+
+	for _, root := range []string{"assets", filepath.Join("..", "assets")} {
+		absRoot, err := filepath.Abs(root)
+		if err != nil {
+			continue
+		}
+		target := filepath.Join(absRoot, cleaned)
+		absTarget, err := filepath.Abs(target)
+		if err != nil {
+			continue
+		}
+		relCheck, err := filepath.Rel(absRoot, absTarget)
+		if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) || filepath.IsAbs(relCheck) {
+			continue
+		}
+		if fi, err := os.Stat(absTarget); err == nil && !fi.IsDir() {
+			data, err := os.ReadFile(absTarget)
 			if err == nil && len(data) > 0 {
 				return data, true
 			}

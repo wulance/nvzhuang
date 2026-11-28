@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理后台 · 拍片哥女装 AI 试穿</title>
+<script>
+try{
+  document.documentElement.dataset.theme = localStorage.getItem('nvzhuang_theme') === 'dark' ? 'dark' : 'light';
+}catch(_){ document.documentElement.dataset.theme = 'light'; }
+</script>
+<link rel="stylesheet" href="styles/admin.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>⚙️ 管理后台 · 拍片哥女装</h1>
+  <div class="top-actions">
+    <a class="btn" href="index.html">← 返回图库首页</a>
+    <button type="button" class="btn" id="themeBtn">切换主题</button>
+    <span id="adminWho" style="font-size:13px;color:var(--tx2)"></span>
+    <button type="button" class="btn danger" id="logoutBtn" hidden>退出登录</button>
+  </div>
+</header>
+
+<section class="gate" id="loginGate" hidden>
+  <h2>管理员登录</h2>
+  <p>仅管理员账号可进入后台管理模型渠道、图库显示、用户账号与生成记录。</p>
+  <form class="form-grid" id="loginForm">
+    <div class="form-field">
+      <label for="loginUser">管理员用户名</label>
+      <input id="loginUser" type="text" autocomplete="username" value="admin" required>
+    </div>
+    <div class="form-field">
+      <label for="loginPass">密码</label>
+      <input id="loginPass" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="msg err" id="loginMsg"></div>
+    <button type="submit" class="btn primary" id="loginSubmit">登录管理后台</button>
+  </form>
+</section>
+
+<main class="wrap" id="adminApp" hidden>
+  <div class="stats-grid">
+    <div class="stat-card"><small>总用户 / 活跃账号</small><strong id="stUsers">-</strong></div>
+    <div class="stat-card"><small>已启用模型渠道</small><strong id="stModels">-</strong></div>
+    <div class="stat-card"><small>今日试穿（成功/总计）</small><strong id="stToday">-</strong></div>
+    <div class="stat-card"><small>累计试穿（成功/总计）</small><strong id="stTotal">-</strong></div>
+  </div>
+
+  <div class="nav-tabs" role="tablist">
+    <button type="button" class="nav-tab active" data-pane="models">🤖 模型渠道</button>
+    <button type="button" class="nav-tab" data-pane="users">👥 用户管理</button>
+    <button type="button" class="nav-tab" data-pane="gallery">👗 图库与自定义服装</button>
+    <button type="button" class="nav-tab" data-pane="logs">🖼 所有用户生成记录</button>
+    <button type="button" class="nav-tab" data-pane="portraits">👤 用户常用人像</button>
+    <button type="button" class="nav-tab" data-pane="settings">🛠 系统设置</button>
+  </div>
+
+  <!-- 1. 模型管理 -->
+  <section class="card" id="pane-models">
+    <div class="card-head">
+      <h2>模型渠道配置（普通用户仅可见已启用模型的展示名，Key 全程加密保管）</h2>
+      <button type="button" class="btn primary" id="addModelBtn">+ 新增模型</button>
+    </div>
+    <div class="msg" id="modelGlobalMsg"></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>展示名称</th><th>别名</th><th>协议</th><th>真实模型名</th><th>Base URL</th><th>API Key</th><th>状态</th><th>操作</th></tr>
+        </thead>
+        <tbody id="modelsTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 2. 用户管理 -->
+  <section class="card" id="pane-users" hidden>
+    <div class="card-head">
+      <h2>用户账号管理（默认不限制试穿次数）</h2>
+      <button type="button" class="btn primary" id="addUserBtn">+ 创建用户</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>用户名</th><th>角色</th><th>状态</th><th>今日生成</th><th>累计生成</th><th>最后登录</th><th>操作</th></tr>
+        </thead>
+        <tbody id="usersTbody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 3. 图库隐藏控制 & 自定义服装上传 -->
+  <section class="card" id="pane-gallery" hidden>
+    <div class="card-head">
+      <h2>图库可见性控制（勾选即对前端隐藏，保存后立即生效）</h2>
+      <button type="button" class="btn primary" id="saveGalleryPolicyBtn">保存隐藏设置</button>
+    </div>
+    <div style="font-size:13px;font-weight:700;color:var(--tx2)">隐藏指定服装分类：</div>
+    <div class="chip-grid" id="hideCatsGrid">
+      <label class="chip-check"><input type="checkbox" value="春"> 隐藏「春」</label>
+      <label class="chip-check"><input type="checkbox" value="夏"> 隐藏「夏」</label>
+      <label class="chip-check"><input type="checkbox" value="秋"> 隐藏「秋」</label>
+      <label class="chip-check"><input type="checkbox" value="冬"> 隐藏「冬」</label>
+      <label class="chip-check"><input type="checkbox" value="ランジェリー"> 隐藏「内衣」</label>
+      <label class="chip-check"><input type="checkbox" value="パーティ"> 隐藏「派对」</label>
+      <label class="chip-check"><input type="checkbox" value="水着"> 隐藏「泳装」</label>
+      <label class="chip-check"><input type="checkbox" value="セクシー"> 隐藏「性感」</label>
+    </div>
+    <div style="font-size:13px;font-weight:700;color:var(--tx2)">隐藏整个图库模块：</div>
+    <div class="chip-grid" id="hideDbsGrid">
+      <label class="chip-check"><input type="checkbox" value="real"> 隐藏「写实真人版」</label>
+      <label class="chip-check"><input type="checkbox" value="anime"> 隐藏「二次元动漫版」</label>
+      <label class="chip-check"><input type="checkbox" value="portrait"> 隐藏「AI 模特脸部库」</label>
+    </div>
+    <div class="msg" id="galleryPolicyMsg"></div>
+
+    <hr style="border:0;border-top:1px solid var(--line);margin:22px 0">
+    <div class="card-head">
+      <h2>上传自定义服装到公共图库</h2>
+      <button type="button" class="btn primary" id="openGarmentModalBtn">+ 上传服装</button>
+    </div>
+    <div class="media-grid" id="customGarmentsGrid"></div>
+  </section>
+
+  <!-- 4. 所有用户生成记录 -->
+  <section class="card" id="pane-logs" hidden>
+    <div class="card-head">
+      <h2>所有用户的生成记录</h2>
+      <div class="filter-bar">
+        <input id="logUserFilter" type="text" placeholder="按用户名筛选（留空看全部）">
+        <label class="check-row" style="font-size:13px"><input type="checkbox" id="logOnlyImages" checked><span>仅看有图记录</span></label>
+        <button type="button" class="btn" id="refreshLogsBtn">查询 / 刷新</button>
+      </div>
+    </div>
+    <div class="media-grid" id="logsMediaGrid"></div>
+  </section>
+
+  <!-- 5. 用户常用人像 -->
+  <section class="card" id="pane-portraits" hidden>
+    <div class="card-head">
+      <h2>用户保存的常用人像</h2>
+      <div class="filter-bar">
+        <input id="portraitUserFilter" type="text" placeholder="按用户名筛选（留空看全部）">
+        <button type="button" class="btn" id="refreshPortraitsBtn">查询 / 刷新</button>
+      </div>
+    </div>
+    <div class="media-grid" id="adminPortraitsGrid"></div>
+  </section>
+
+  <!-- 6. 系统设置 -->
+  <section class="card" id="pane-settings" hidden>
+    <div class="card-head"><h2>系统与提示词设置</h2></div>
+    <form class="form-grid" id="settingsForm">
+      <label class="check-row">
+        <input type="checkbox" id="setAllowReg">
+        <span>允许前台开放普通用户自助注册（默认关闭，仅管理员创建）</span>
+      </label>
+      <div class="form-field">
+        <label for="setNotice">首页站点公告（留空不显示）</label>
+        <input id="setNotice" type="text" placeholder="例如：当前已接入 GPT Image 2.6 高保真换装">
+      </div>
+      <div class="form-field">
+        <label for="setPrompt">全局自定义换装提示词（留空则使用系统内置 1:1 锁脸锁衣模板）</label>
+        <textarea id="setPrompt" placeholder="留空使用内置高保真提示词…"></textarea>
+      </div>
+      <div class="ops">
+        <button type="submit" class="btn primary">保存系统设置</button>
+        <button type="button" class="btn" id="resetPromptBtn">清空自定义提示词（恢复内置）</button>
+      </div>
+      <div class="msg" id="settingsMsg"></div>
+    </form>
+  </section>
+</main>
+
+<!-- 模型弹窗 -->
+<div class="overlay" id="modelModal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="modelModalTitle">新增模型</h3>
+      <button type="button" class="btn sm" id="modelModalClose">关闭</button>
+    </div>
+    <form class="form-grid" id="modelForm">
+      <input type="hidden" id="mId">
+      <div class="form-field"><label>展示名称（给用户看）</label><input id="mDisplay" placeholder="例如：GPT Image 2.6（高保真）" required></div>
+      <div class="form-field"><label>模型别名（唯一标识）</label><input id="mAlias" placeholder="例如：gpt-image-2.6" required></div>
+      <div class="form-field">
+        <label>接口协议</label>
+        <select id="mProvider">
+          <option value="openai">OpenAI Images 兼容（GPT-Image 等）</option>
+          <option value="gemini">Google Gemini（Nano Banana）</option>
+          <option value="doubao">豆包 / 火山方舟</option>
+          <option value="comfyui">ComfyUI 本地离线</option>
+        </select>
+      </div>
+      <div class="form-field"><label>Base URL</label><input id="mBaseUrl" placeholder="https://api.example.com/v1" required></div>
+      <div class="form-field"><label>真实模型名</label><input id="mModelName" placeholder="gpt-image-2.6" required></div>
+      <div class="form-field"><label>API Key（编辑时留空表示不修改）</label><input id="mApiKey" type="password" autocomplete="off" placeholder="sk-..."></div>
+      <label class="check-row"><input type="checkbox" id="mEnabled" checked><span>启用该模型（对普通用户可见）</span></label>
+      <label class="check-row"><input type="checkbox" id="mDefault"><span>设为默认首选模型</span></label>
+      <div class="msg err" id="modelFormMsg"></div>
+      <div class="ops"><button type="submit" class="btn primary">保存模型</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- 用户弹窗 -->
+<div class="overlay" id="userModal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3 id="userModalTitle">创建用户</h3>
+      <button type="button" class="btn sm" id="userModalClose">关闭</button>
+    </div>
+    <form class="form-grid" id="userForm">
+      <input type="hidden" id="uId">
+      <div class="form-field"><label>用户名</label><input id="uName" placeholder="2~32 位字母数字" required></div>
+      <div class="form-field"><label id="uPwdLabel">登录密码（至少 6 位）</label><input id="uPwd" type="password" autocomplete="new-password" placeholder="请输入密码"></div>
+      <div class="form-field">
+        <label>角色</label>
+        <select id="uRole">
+          <option value="user">普通用户</option>
+          <option value="admin">管理员</option>
+        </select>
+      </div>
+      <div class="form-field" id="uStatusWrap" hidden>
+        <label>账号状态</label>
+        <select id="uStatus">
+          <option value="active">正常启用</option>
+          <option value="disabled">已禁用</option>
+        </select>
+      </div>
+      <div class="msg err" id="userFormMsg"></div>
+      <div class="ops"><button type="submit" class="btn primary">保存账号</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- 上传自定义服装弹窗 -->
+<div class="overlay" id="garmentModal" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>上传自定义服装到公共图库</h3>
+      <button type="button" class="btn sm" id="garmentModalClose">关闭</button>
+    </div>
+    <form class="form-grid" id="garmentForm">
+      <div class="form-field"><label>服装名称</label><input id="gTitle" placeholder="例如：法式复古碎花连衣裙" required></div>
+      <div class="form-field">
+        <label>所属分类</label>
+        <select id="gCategory">
+          <option value="春">春</option>
+          <option value="夏">夏</option>
+          <option value="秋">秋</option>
+          <option value="冬">冬</option>
+          <option value="パーティ">派对</option>
+          <option value="ランジェリー">内衣</option>
+          <option value="水着">泳装</option>
+          <option value="セクシー">性感</option>
+        </select>
+      </div>
+      <div class="form-field"><label>搜索关键词（空格分隔，可选）</label><input id="gKeywords" placeholder="例如：碎花 连衣裙 白色 floral dress"></div>
+      <div class="form-field"><label>选择服装图片（JPG / PNG / WebP）</label><input id="gFile" type="file" accept="image/jpeg,image/png,image/webp" required></div>
+      <div class="msg err" id="garmentFormMsg"></div>
+      <div class="ops"><button type="submit" class="btn primary" id="garmentSubmitBtn">上传并发布</button></div>
+    </form>
+  </div>
+</div>
+
+<!-- 大图预览 Lightbox -->
+<div class="lightbox" id="lightbox" hidden onclick="this.hidden=true">
+  <img id="lightboxImg" src="" alt="预览大图">
+</div>
+
+<script>
+const AUTH_TOKEN_KEY = 'nvzhuang_auth_token_v1';
+const API_BASE = window.AI_API_URL || ((location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.protocol === 'file:') ? 'http://127.0.0.1:8000' : location.origin);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let token = '';
+try { token = localStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch(_) {}
+let modelsCache = [];
+let usersCache = [];
+let settingsCache = null;
+
+function setToken(t){
+  token = t || '';
+  try { if (token) localStorage.setItem(AUTH_TOKEN_KEY, token); else localStorage.removeItem(AUTH_TOKEN_KEY); } catch(_) {}
+}
+function mediaUrl(relPath){
+  if (!relPath) return '';
+  const sep = relPath.includes('?') ? '&' : '?';
+  return API_BASE + relPath + (relPath.includes('/garments/') ? '' : `${sep}token=${encodeURIComponent(token)}`);
+}
+window.openLightbox = src => {
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightbox').hidden = false;
+};
+
+async function api(path, opts = {}){
+  const headers = Object.assign({'Content-Type': 'application/json'}, opts.headers || {});
+  if (token) headers['Authorization'] = 'Bearer ' + token;
+  const resp = await fetch(API_BASE + path, Object.assign({}, opts, {headers}));
+  const json = await resp.json().catch(() => ({code: resp.status, message: '响应格式异常'}));
+  if (!resp.ok || json.code !== 0) throw new Error(json.message || `HTTP ${resp.status}`);
+  return json.data;
+}
+
+document.getElementById('themeBtn').onclick = () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('nvzhuang_theme', next); } catch(_) {}
+};
+document.getElementById('logoutBtn').onclick = () => { setToken(''); location.reload(); };
+
+document.querySelectorAll('.nav-tab').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.nav-tab').forEach(b => b.classList.toggle('active', b === btn));
+    ['models','users','gallery','logs','portraits','settings'].forEach(p => {
+      document.getElementById('pane-' + p).hidden = (btn.dataset.pane !== p);
+    });
+    if (btn.dataset.pane === 'logs') loadLogs();
+    if (btn.dataset.pane === 'portraits') loadAdminPortraits();
+    if (btn.dataset.pane === 'gallery') loadCustomGarments();
+  };
+});
+
+async function boot(){
+  if (!token) { showGate(''); return; }
+  try {
+    const me = await api('/api/v1/auth/me');
+    if (me.role !== 'admin') {
+      showGate(`当前登录账号「${me.username}」为普通用户，无权进入管理后台，请使用管理员账号登录。`);
+      return;
+    }
+    document.getElementById('adminWho').textContent = '👑 ' + me.username;
+    document.getElementById('logoutBtn').hidden = false;
+    document.getElementById('loginGate').hidden = true;
+    document.getElementById('adminApp').hidden = false;
+    await Promise.all([loadStats(), loadModels(), loadUsers(), loadSettings(), loadCustomGarments(), loadLogs(), loadAdminPortraits()]);
+  } catch(_) {
+    setToken('');
+    showGate('');
+  }
+}
+
+function showGate(msg){
+  document.getElementById('loginGate').hidden = false;
+  document.getElementById('adminApp').hidden = true;
+  document.getElementById('loginMsg').textContent = msg || '';
+}
+
+document.getElementById('loginForm').onsubmit = async e => {
+  e.preventDefault();
+  const msgEl = document.getElementById('loginMsg');
+  msgEl.textContent = '';
+  try {
+    const data = await api('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: document.getElementById('loginUser').value.trim(),
+        password: document.getElementById('loginPass').value,
+      }),
+    });
+    if (data.user.role !== 'admin') { msgEl.textContent = '该账号不是管理员，无法进入后台'; return; }
+    setToken(data.token);
+    boot();
+  } catch(err) { msgEl.textContent = err.message; }
+};
+
+async function loadStats(){
+  const s = await api('/api/v1/admin/stats');
+  document.getElementById('stUsers').textContent = `${s.total_users} / ${s.active_users}`;
+  document.getElementById('stModels').textContent = String(s.enabled_models);
+  document.getElementById('stToday').textContent = `${s.today_success} / ${s.today_requests}`;
+  document.getElementById('stTotal').textContent = `${s.total_success} / ${s.total_requests}`;
+}
+
+async function loadModels(){
+  modelsCache = await api('/api/v1/admin/models');
+  const tb = document.getElementById('modelsTbody');
+  if (!modelsCache.length) {
+    tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--tx3);padding:24px">暂无模型渠道，请点击右上角「+ 新增模型」</td></tr>';
+    return;
+  }
+  tb.innerHTML = modelsCache.map(m => `
+    <tr>
+      <td><strong>${esc(m.display_name)}</strong> ${m.is_default ? '<span class="badge def">默认</span>' : ''}</td>
+      <td><code>${esc(m.alias)}</code></td>
+      <td><code>${esc(m.provider)}</code></td>
+      <td><code>${esc(m.model_name)}</code></td>
+      <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(m.base_url)}"><code>${esc(m.base_url)}</code></td>
+      <td><code>${esc(m.api_key_masked || '未配置')}</code></td>
+      <td><span class="badge ${m.enabled ? 'ok' : 'off'}">${m.enabled ? '已启用' : '已停用'}</span></td>
+      <td class="ops">
+        <button type="button" class="btn sm" onclick="testModel(${m.id})">测试</button>
+        ${m.is_default ? '' : `<button type="button" class="btn sm" onclick="setDefModel(${m.id})">设为默认</button>`}
+        <button type="button" class="btn sm" onclick="editModel(${m.id})">编辑</button>
+        <button type="button" class="btn sm danger" onclick="delModel(${m.id})">删除</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+window.testModel = async id => {
+  const msg = document.getElementById('modelGlobalMsg');
+  msg.className = 'msg';
+  msg.textContent = '正在测试模型连通性…';
+  try {
+    const r = await api(`/api/v1/admin/models/${id}/test`, {method: 'POST'});
+    msg.className = 'msg ' + (r.reachable ? 'ok' : 'err');
+    msg.textContent = r.message;
+  } catch(err) { msg.className = 'msg err'; msg.textContent = err.message; }
+};
+window.setDefModel = async id => { await api(`/api/v1/admin/models/${id}/default`, {method: 'POST'}); await Promise.all([loadModels(), loadStats()]); };
+window.delModel = async id => { if (!confirm('确定删除该模型渠道？')) return; await api(`/api/v1/admin/models/${id}`, {method: 'DELETE'}); await Promise.all([loadModels(), loadStats()]); };
+
+const modelModal = document.getElementById('modelModal');
+document.getElementById('modelModalClose').onclick = () => modelModal.hidden = true;
+document.getElementById('addModelBtn').onclick = () => {
+  document.getElementById('modelModalTitle').textContent = '新增模型渠道';
+  ['mId','mDisplay','mAlias','mBaseUrl','mModelName','mApiKey','modelFormMsg'].forEach(id => {
+    const el = document.getElementById(id);
+    if ('value' in el) el.value = ''; else el.textContent = '';
+  });
+  document.getElementById('mProvider').value = 'openai';
+  document.getElementById('mEnabled').checked = true;
+  document.getElementById('mDefault').checked = false;
+  modelModal.hidden = false;
+};
+window.editModel = id => {
+  const m = modelsCache.find(x => x.id === id);
+  if (!m) return;
+  document.getElementById('modelModalTitle').textContent = '编辑模型渠道';
+  document.getElementById('mId').value = m.id;
+  document.getElementById('mDisplay').value = m.display_name;
+  document.getElementById('mAlias').value = m.alias;
+  document.getElementById('mProvider').value = m.provider;
+  document.getElementById('mBaseUrl').value = m.base_url;
+  document.getElementById('mModelName').value = m.model_name;
+  document.getElementById('mApiKey').value = '';
+  document.getElementById('mEnabled').checked = m.enabled;
+  document.getElementById('mDefault').checked = m.is_default;
+  document.getElementById('modelFormMsg').textContent = '';
+  modelModal.hidden = false;
+};
+document.getElementById('modelForm').onsubmit = async e => {
+  e.preventDefault();
+  const id = document.getElementById('mId').value;
+  const body = {
+    display_name: document.getElementById('mDisplay').value.trim(),
+    alias: document.getElementById('mAlias').value.trim(),
+    provider: document.getElementById('mProvider').value,
+    base_url: document.getElementById('mBaseUrl').value.trim(),
+    model_name: document.getElementById('mModelName').value.trim(),
+    enabled: document.getElementById('mEnabled').checked,
+    is_default: document.getElementById('mDefault').checked,
+  };
+  const key = document.getElementById('mApiKey').value.trim();
+  if (key || !id) body.api_key = key;
+  try {
+    if (id) await api(`/api/v1/admin/models/${id}`, {method: 'PUT', body: JSON.stringify(body)});
+    else await api('/api/v1/admin/models', {method: 'POST', body: JSON.stringify(body)});
+    modelModal.hidden = true;
+    await Promise.all([loadModels(), loadStats()]);
+  } catch(err) { document.getElementById('modelFormMsg').textContent = err.message; }
+};
+
+async function loadUsers(){
+  usersCache = await api('/api/v1/admin/users');
+  const tb = document.getElementById('usersTbody');
+  tb.innerHTML = usersCache.map(u => `
+    <tr>
+      <td>${u.id}</td>
+      <td><strong>${esc(u.username)}</strong></td>
+      <td><span class="badge ${u.role === 'admin' ? 'admin' : 'off'}">${u.role === 'admin' ? '管理员' : '普通用户'}</span></td>
+      <td><span class="badge ${u.status === 'active' ? 'ok' : 'err'}">${u.status === 'active' ? '正常' : '已禁用'}</span></td>
+      <td>${u.today_used} 次</td>
+      <td>${u.total_used} 次</td>
+      <td>${esc(u.last_login_at ? u.last_login_at.replace('T',' ').slice(0,19) : '从未登录')}</td>
+      <td class="ops">
+        <button type="button" class="btn sm" onclick="editUser(${u.id})">编辑</button>
+        <button type="button" class="btn sm danger" onclick="delUser(${u.id})">删除</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+const userModal = document.getElementById('userModal');
+document.getElementById('userModalClose').onclick = () => userModal.hidden = true;
+document.getElementById('addUserBtn').onclick = () => {
+  document.getElementById('userModalTitle').textContent = '创建用户账号';
+  document.getElementById('uId').value = '';
+  document.getElementById('uName').value = '';
+  document.getElementById('uName').disabled = false;
+  document.getElementById('uPwd').value = '';
+  document.getElementById('uPwd').required = true;
+  document.getElementById('uPwdLabel').textContent = '登录密码（至少 6 位）';
+  document.getElementById('uRole').value = 'user';
+  document.getElementById('uStatusWrap').hidden = true;
+  document.getElementById('userFormMsg').textContent = '';
+  userModal.hidden = false;
+};
+window.editUser = id => {
+  const u = usersCache.find(x => x.id === id);
+  if (!u) return;
+  document.getElementById('userModalTitle').textContent = `编辑账号：${u.username}`;
+  document.getElementById('uId').value = u.id;
+  document.getElementById('uName').value = u.username;
+  document.getElementById('uName').disabled = true;
+  document.getElementById('uPwd').value = '';
+  document.getElementById('uPwd').required = false;
+  document.getElementById('uPwdLabel').textContent = '重置密码（留空不修改）';
+  document.getElementById('uRole').value = u.role;
+  document.getElementById('uStatus').value = u.status;
+  document.getElementById('uStatusWrap').hidden = false;
+  document.getElementById('userFormMsg').textContent = '';
+  userModal.hidden = false;
+};
+window.delUser = async id => {
+  if (!confirm('确定删除该用户账号？')) return;
+  try { await api(`/api/v1/admin/users/${id}`, {method: 'DELETE'}); await Promise.all([loadUsers(), loadStats()]); }
+  catch(err) { alert(err.message); }
+};
+document.getElementById('userForm').onsubmit = async e => {
+  e.preventDefault();
+  const id = document.getElementById('uId').value;
+  try {
+    if (id) {
+      await api(`/api/v1/admin/users/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          role: document.getElementById('uRole').value,
+          status: document.getElementById('uStatus').value,
+          daily_quota: -1,
+          new_password: document.getElementById('uPwd').value,
+        }),
+      });
+    } else {
+      await api('/api/v1/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: document.getElementById('uName').value.trim(),
+          password: document.getElementById('uPwd').value,
+          role: document.getElementById('uRole').value,
+          daily_quota: -1,
+        }),
+      });
+    }
+    userModal.hidden = true;
+    await Promise.all([loadUsers(), loadStats()]);
+  } catch(err) { document.getElementById('userFormMsg').textContent = err.message; }
+};
+
+// ===== 系统设置 & 图库隐藏控制 =====
+async function loadSettings(){
+  const s = await api('/api/v1/admin/settings');
+  settingsCache = s;
+  document.getElementById('setAllowReg').checked = Boolean(s.allow_register);
+  document.getElementById('setNotice').value = s.site_notice || '';
+  document.getElementById('setPrompt').value = s.tryon_prompt_override || '';
+  const hiddenCats = new Set(s.hidden_categories || []);
+  document.querySelectorAll('#hideCatsGrid input').forEach(cb => cb.checked = hiddenCats.has(cb.value));
+  const hiddenDbs = new Set(s.hidden_databases || []);
+  document.querySelectorAll('#hideDbsGrid input').forEach(cb => cb.checked = hiddenDbs.has(cb.value));
+}
+
+function collectCurrentSettings(){
+  const hiddenCats = [...document.querySelectorAll('#hideCatsGrid input:checked')].map(cb => cb.value);
+  const hiddenDbs = [...document.querySelectorAll('#hideDbsGrid input:checked')].map(cb => cb.value);
+  return {
+    allow_register: document.getElementById('setAllowReg').checked,
+    default_daily_quota: -1,
+    site_notice: document.getElementById('setNotice').value.trim(),
+    tryon_prompt_override: document.getElementById('setPrompt').value.trim(),
+    hidden_categories: hiddenCats,
+    hidden_databases: hiddenDbs,
+  };
+}
+
+document.getElementById('saveGalleryPolicyBtn').onclick = async () => {
+  const msg = document.getElementById('galleryPolicyMsg');
+  try {
+    await api('/api/v1/admin/settings', {method: 'PUT', body: JSON.stringify(collectCurrentSettings())});
+    msg.className = 'msg ok';
+    msg.textContent = '图库隐藏设置已保存，用户端刷新后立即生效';
+  } catch(err) { msg.className = 'msg err'; msg.textContent = err.message; }
+};
+document.getElementById('resetPromptBtn').onclick = () => { document.getElementById('setPrompt').value = ''; };
+document.getElementById('settingsForm').onsubmit = async e => {
+  e.preventDefault();
+  const msg = document.getElementById('settingsMsg');
+  try {
+    await api('/api/v1/admin/settings', {method: 'PUT', body: JSON.stringify(collectCurrentSettings())});
+    msg.className = 'msg ok';
+    msg.textContent = '系统设置已保存生效';
+  } catch(err) { msg.className = 'msg err'; msg.textContent = err.message; }
+};
+
+// ===== 自定义服装管理 =====
+const garmentModal = document.getElementById('garmentModal');
+document.getElementById('garmentModalClose').onclick = () => garmentModal.hidden = true;
+document.getElementById('openGarmentModalBtn').onclick = () => {
+  document.getElementById('gTitle').value = '';
+  document.getElementById('gKeywords').value = '';
+  document.getElementById('gFile').value = '';
+  document.getElementById('garmentFormMsg').textContent = '';
+  garmentModal.hidden = false;
+};
+async function loadCustomGarments(){
+  const list = await api('/api/v1/admin/garments');
+  const grid = document.getElementById('customGarmentsGrid');
+  if (!list.length) {
+    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--tx3);padding:20px">暂无自定义服装，可点击右上角「+ 上传服装」添加到公共图库</div>';
+    return;
+  }
+  grid.innerHTML = list.map(g => {
+    const src = mediaUrl(g.image_url);
+    return `
+      <div class="media-card">
+        <div class="media-thumb" onclick="openLightbox('${esc(src)}')"><img loading="lazy" src="${esc(src)}" alt="${esc(g.title)}"></div>
+        <div class="media-info">
+          <strong>${esc(g.title)}</strong>
+          <span>编号：${esc(g.id_code)} · 分类：${esc(g.category)}</span>
+          <div class="media-actions">
+            <button type="button" class="btn sm danger" onclick="delCustomGarment(${g.id})">删除</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+window.delCustomGarment = async id => {
+  if (!confirm('确定删除这件自定义服装？')) return;
+  await api(`/api/v1/admin/garments/${id}`, {method: 'DELETE'});
+  loadCustomGarments();
+};
+document.getElementById('garmentForm').onsubmit = async e => {
+  e.preventDefault();
+  const file = document.getElementById('gFile').files[0];
+  if (!file) return;
+  const msg = document.getElementById('garmentFormMsg');
+  const btn = document.getElementById('garmentSubmitBtn');
+  btn.disabled = true;
+  msg.textContent = '';
+  try {
+    const dataUrl = await new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.onerror = rej;
+      fr.readAsDataURL(file);
+    });
+    await api('/api/v1/admin/garments', {
+      method: 'POST',
+      body: JSON.stringify({
+        title: document.getElementById('gTitle').value.trim(),
+        category: document.getElementById('gCategory').value,
+        keywords: document.getElementById('gKeywords').value.trim(),
+        image: dataUrl,
+      }),
+    });
+    garmentModal.hidden = true;
+    loadCustomGarments();
+  } catch(err) { msg.textContent = err.message; }
+  finally { btn.disabled = false; }
+};
+
+// ===== 所有用户生成记录 =====
+async function loadLogs(){
+  const u = document.getElementById('logUserFilter').value.trim();
+  const onlyImg = document.getElementById('logOnlyImages').checked;
+  const qs = new URLSearchParams({limit: '100', only_images: String(onlyImg)});
+  if (u) qs.set('username', u);
+  const logs = await api('/api/v1/admin/logs?' + qs.toString());
+  const grid = document.getElementById('logsMediaGrid');
+  if (!logs.length) {
+    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--tx3);padding:24px">暂无匹配的生成记录</div>';
+    return;
+  }
+  grid.innerHTML = logs.map(l => {
+    const src = l.image_url ? mediaUrl(l.image_url) : '';
+    return `
+      <div class="media-card">
+        ${src
+          ? `<div class="media-thumb" onclick="openLightbox('${esc(src)}')"><img loading="lazy" src="${esc(src)}" alt=""></div>`
+          : `<div class="media-thumb" style="display:flex;align-items:center;justify-content:center;color:var(--tx3)">${l.status === 'failed' ? '生成失败' : '无图片'}</div>`
+        }
+        <div class="media-info">
+          <strong>👤 ${esc(l.username)} · <code>${esc(l.model_alias || l.model_name)}</code></strong>
+          <span>${esc(l.created_at.replace('T',' ').slice(0,19))} · ${(l.duration_ms/1000).toFixed(1)}s</span>
+          ${l.refine_instruction ? `<span style="color:var(--ac)">✨ 微调：${esc(l.refine_instruction)}</span>` : ''}
+          ${l.error_summary ? `<span style="color:var(--danger)">${esc(l.error_summary)}</span>` : ''}
+          <div class="media-actions">
+            ${src ? `<a class="btn sm" href="${esc(src)}" download="tryon-${l.id}.png">下载</a>` : ''}
+            <button type="button" class="btn sm danger" onclick="delLog(${l.id})">删除</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+window.delLog = async id => {
+  if (!confirm('确定删除这条生成记录及图片？')) return;
+  await api(`/api/v1/admin/logs/${id}`, {method: 'DELETE'});
+  loadLogs();
+};
+document.getElementById('refreshLogsBtn').onclick = loadLogs;
+
+// ===== 管理员查看所有用户常用人像 =====
+async function loadAdminPortraits(){
+  const u = document.getElementById('portraitUserFilter').value.trim();
+  const qs = u ? ('?username=' + encodeURIComponent(u)) : '';
+  const list = await api('/api/v1/admin/portraits' + qs);
+  const grid = document.getElementById('adminPortraitsGrid');
+  if (!list.length) {
+    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--tx3);padding:24px">暂无用户保存的常用人像</div>';
+    return;
+  }
+  grid.innerHTML = list.map(p => {
+    const src = mediaUrl(p.image_url);
+    return `
+      <div class="media-card">
+        <div class="media-thumb" onclick="openLightbox('${esc(src)}')"><img loading="lazy" src="${esc(src)}" alt="${esc(p.label)}"></div>
+        <div class="media-info">
+          <strong>👤 ${esc(p.username)} · ${esc(p.label)}</strong>
+          <span>${esc(p.created_at.replace('T',' ').slice(0,19))}</span>
+          <div class="media-actions">
+            <a class="btn sm" href="${esc(src)}" download="portrait-${p.id}.png">下载</a>
+            <button type="button" class="btn sm danger" onclick="delAdminPortrait(${p.id})">删除</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+window.delAdminPortrait = async id => {
+  if (!confirm('确定删除该用户人像？')) return;
+  await api(`/api/v1/admin/portraits/${id}`, {method: 'DELETE'});
+  loadAdminPortraits();
+};
+document.getElementById('refreshPortraitsBtn').onclick = loadAdminPortraits;
+
+boot();
+</script>
+</body>
+</html>

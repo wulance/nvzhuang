@@ -50,14 +50,15 @@ func (m *CORSMiddleware) isAllowedOrigin(origin string) bool {
 		if hostname == "127.0.0.1" || hostname == "localhost" {
 			return true
 		}
-		// 允许局域网私有 IP 访问（当开启私有网络或本地调试模式时）
-		ip := net.ParseIP(hostname)
-		if ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
-			return true
-		}
-		// 允许通过 ngrok 穿透的域名来源
-		if strings.HasSuffix(hostname, ".ngrok-free.dev") || strings.HasSuffix(hostname, ".ngrok.app") || strings.HasSuffix(hostname, ".ngrok.io") {
-			return true
+		// 仅当开启私有网络/本地调试模式时，允许局域网私有 IP 与 ngrok 穿透域名访问
+		if m.allowPrivateNetwork {
+			ip := net.ParseIP(hostname)
+			if ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+				return true
+			}
+			if strings.HasSuffix(hostname, ".ngrok-free.dev") || strings.HasSuffix(hostname, ".ngrok.app") || strings.HasSuffix(hostname, ".ngrok.io") {
+				return true
+			}
 		}
 	}
 	return false

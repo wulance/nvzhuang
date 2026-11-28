@@ -9,8 +9,8 @@ import (
 
 func TestBuildPrompt(t *testing.T) {
 	gptZh := BuildGPT("zh")
-	if !strings.Contains(gptZh, "虚拟试衣") {
-		t.Errorf("BuildGPT(zh) should contain 虚拟试衣, got: %s", gptZh)
+	if !strings.Contains(gptZh, "virtual try-on") {
+		t.Errorf("BuildGPT(zh) should return high-fidelity virtual try-on prompt, got: %s", gptZh)
 	}
 
 	gptEn := BuildGPT("en")
@@ -34,12 +34,12 @@ func TestBuildPrompt(t *testing.T) {
 		t.Errorf("BuildDefault(en) should return original enPrompt, got: %s", defaultEn)
 	}
 
-	// GPT-Image 安全提示词验证
-	if !strings.Contains(gptEn, "modest neckline") || !strings.Contains(gptEn, "Fully clothed") {
-		t.Errorf("gptSafetyEnPrompt missing safety constraints")
+	// GPT-Image 锁脸 + 零改款约束验证
+	if !strings.Contains(gptEn, "Exact Identity Lock") || !strings.Contains(gptEn, "Zero-Redesign Wardrobe Lock") {
+		t.Errorf("gptSafetyEnPrompt missing identity/wardrobe lock constraints")
 	}
-	if !strings.Contains(gptZh, "穿着完整端庄") || !strings.Contains(gptZh, "避免过度露肤") {
-		t.Errorf("gptSafetyZhPrompt missing safety constraints")
+	if strings.Contains(gptEn, "modest neckline") {
+		t.Errorf("gptSafetyEnPrompt should not force modest neckline alteration")
 	}
 
 	// isGPTImageModel 识别测试

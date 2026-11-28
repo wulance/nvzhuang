@@ -30,9 +30,15 @@ for (let i = 0; i < 5; i++) {
   assert.ok(fs.statSync(localFile).size > 500, `文件 ${localFile} 大小必须有效`);
 }
 
-// 3. 测试 index.html 注入与多语言
+// 3. 测试 index.html 与 styles/main.css 注入与按需加载
 const html = fs.readFileSync(path.resolve('index.html'), 'utf-8');
-assert.ok(html.includes('<script src="data-portrait.js"></script>'), '必须引入 data-portrait.js');
+const css = fs.existsSync(path.resolve('styles/main.css'))
+  ? fs.readFileSync(path.resolve('styles/main.css'), 'utf-8')
+  : html;
+assert.ok(
+  html.includes('<script src="data-portrait.js"></script>') || (html.includes('ensureDbLoaded') && html.includes('data-portrait.js')),
+  '必须引入或按需加载 data-portrait.js'
+);
 assert.ok(html.includes('data-db="portrait"'), '必须包含 portrait 图库切换按钮');
 assert.ok(html.includes('id="btnOpenPortraitModal"'), '必须包含试穿台模特选择按钮');
 assert.ok(html.includes('id="portraitModalOverlay"'), '必须包含模特选择弹窗浮层');
@@ -43,7 +49,7 @@ assert.match(
   /<div class="step-photo-row">[\s\S]*?<div class="portrait-quick-row">[\s\S]*?id="btnOpenPortraitModal"[\s\S]*?<\/div>\s*<\/div>\s*<div class="step-compress-row">/,
   '模特选择入口必须位于照片选择行内'
 );
-const portraitGridRule = html.match(/\.portrait-dialog-body\{[^}]*\}/)?.[0] || '';
+const portraitGridRule = css.match(/\.portrait-dialog-body\{[^}]*\}/)?.[0] || '';
 assert.ok(portraitGridRule.includes('align-content:start'), '模特弹窗网格必须从顶部排列');
 assert.ok(portraitGridRule.includes('grid-auto-rows:max-content'), '模特弹窗卡片必须保持自然高度');
 

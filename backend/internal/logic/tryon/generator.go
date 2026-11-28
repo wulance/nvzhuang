@@ -9,8 +9,46 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gogf/gf/v2/container/gvar"
 	"github.com/gogf/gf/v2/frame/g"
+	"github.com/gogf/gf/v2/os/gcfg"
+	"github.com/gogf/gf/v2/os/gfile"
+
+	"backend/internal/store"
 )
+
+func cfgGet(ctx context.Context, pattern string, def ...interface{}) *gvar.Var {
+	if !g.Cfg().Available(ctx) {
+		candidates := []string{
+			"manifest/config/config.example.yaml",
+			"config/config.example.yaml",
+			"config.example.yaml",
+			"../../../manifest/config/config.example.yaml",
+		}
+		for _, path := range candidates {
+			if gfile.Exists(path) {
+				if adapter, ok := g.Cfg().GetAdapter().(*gcfg.AdapterFile); ok {
+					adapter.SetFileName(path)
+				}
+				break
+			}
+		}
+	}
+	if !g.Cfg().Available(ctx) {
+		if len(def) > 0 {
+			return gvar.New(def[0])
+		}
+		return gvar.New(nil)
+	}
+	v, err := g.Cfg().Get(ctx, pattern, def...)
+	if err != nil {
+		if len(def) > 0 {
+			return gvar.New(def[0])
+		}
+		return gvar.New(nil)
+	}
+	return v
+}
 
 // ImageGenerator 图像生成模型适配器接口
 type ImageGenerator interface {
@@ -62,24 +100,38 @@ func loadModelConfig(ctx context.Context, alias string) (*ModelConfig, error) {
 // loadModelConfigCandidate reads configuration without requiring credentials. It is used by
 // the no-generation provider preflight so missing keys can be reported without exposing them.
 func loadModelConfigCandidate(ctx context.Context, alias string) *ModelConfig {
+	// 优先从管理员后台 SQLite 模型渠道读取（启用状态）
+	if st := store.Global(); st != nil {
+		if ch, err := st.GetEnabledModelByAlias(ctx, alias); err == nil && ch != nil {
+			plainKey, _ := st.DecryptModelAPIKey(ch)
+			return &ModelConfig{
+				Name:     ch.Alias,
+				Provider: ch.Provider,
+				APIKey:   plainKey,
+				BaseURL:  ch.BaseURL,
+				Model:    ch.ModelName,
+			}
+		}
+	}
+
 	// 按列表读取：llm.models.[alias]
 	prefix := "llm.models." + alias
 	cfg := &ModelConfig{
 		Name:           alias,
-		Provider:       g.Cfg().MustGet(ctx, prefix+".provider", "openai").String(),
-		APIKey:         g.Cfg().MustGet(ctx, prefix+".apiKey", "").String(),
-		BaseURL:        g.Cfg().MustGet(ctx, prefix+".baseURL", "").String(),
-		Model:          g.Cfg().MustGet(ctx, prefix+".model", "").String(),
-		EnvKey:         g.Cfg().MustGet(ctx, prefix+".envKey", "").String(),
-		WorkflowPath:   g.Cfg().MustGet(ctx, prefix+".workflowPath", "").String(),
-		PersonNode:     g.Cfg().MustGet(ctx, prefix+".personNode", "").String(),
-		GarmentNode:    g.Cfg().MustGet(ctx, prefix+".garmentNode", "").String(),
-		PromptNode:     g.Cfg().MustGet(ctx, prefix+".promptNode", "").String(),
-		SeedNode:       g.Cfg().MustGet(ctx, prefix+".seedNode", "").String(),
-		Seed:           g.Cfg().MustGet(ctx, prefix+".seed", 246813579).Int64(),
-		OutputNode:     g.Cfg().MustGet(ctx, prefix+".outputNode", "").String(),
-		PollInterval:   time.Duration(g.Cfg().MustGet(ctx, prefix+".pollIntervalMs", 1000).Int()) * time.Millisecond,
-		RequestTimeout: time.Duration(g.Cfg().MustGet(ctx, prefix+".timeoutSeconds", 900).Int()) * time.Second,
+		Provider:       cfgGet(ctx, prefix+".provider", "openai").String(),
+		APIKey:         cfgGet(ctx, prefix+".apiKey", "").String(),
+		BaseURL:        cfgGet(ctx, prefix+".baseURL", "").String(),
+		Model:          cfgGet(ctx, prefix+".model", "").String(),
+		EnvKey:         cfgGet(ctx, prefix+".envKey", "").String(),
+		WorkflowPath:   cfgGet(ctx, prefix+".workflowPath", "").String(),
+		PersonNode:     cfgGet(ctx, prefix+".personNode", "").String(),
+		GarmentNode:    cfgGet(ctx, prefix+".garmentNode", "").String(),
+		PromptNode:     cfgGet(ctx, prefix+".promptNode", "").String(),
+		SeedNode:       cfgGet(ctx, prefix+".seedNode", "").String(),
+		Seed:           cfgGet(ctx, prefix+".seed", 246813579).Int64(),
+		OutputNode:     cfgGet(ctx, prefix+".outputNode", "").String(),
+		PollInterval:   time.Duration(cfgGet(ctx, prefix+".pollIntervalMs", 1000).Int()) * time.Millisecond,
+		RequestTimeout: time.Duration(cfgGet(ctx, prefix+".timeoutSeconds", 900).Int()) * time.Second,
 	}
 
 	// 环境变量覆盖（优先级最高）
@@ -104,16 +156,23 @@ func loadLegacyConfig(ctx context.Context, alias string) *ModelConfig {
 			Name:     alias,
 			Provider: "openai",
 			APIKey:   getKey("OPENAI_API_KEY", "llm.openai.apiKey"),
-			BaseURL:  g.Cfg().MustGet(ctx, "llm.openai.baseURL", "https://api.openai.com/v1").String(),
-			Model:    g.Cfg().MustGet(ctx, "llm.openai.model", "gpt-image-2").String(),
+			BaseURL:  cfgGet(ctx, "llm.openai.baseURL", "https://api.openai.com/v1").String(),
+			Model:    cfgGet(ctx, "llm.openai.model", "gpt-image-2").String(),
 		}
 	case "gemini", "gemini-3.1-flash-image", "banana", "nano-banana", "gemini-2.5-flash-image":
 		return &ModelConfig{
 			Name:     "gemini",
 			Provider: "gemini",
 			APIKey:   getKey("GEMINI_API_KEY", "llm.gemini.apiKey"),
-			BaseURL:  g.Cfg().MustGet(ctx, "llm.gemini.baseURL", "https://generativelanguage.googleapis.com/v1beta").String(),
-			Model:    g.Cfg().MustGet(ctx, "llm.gemini.model", "gemini-3.1-flash-image").String(),
+			BaseURL:  cfgGet(ctx, "llm.gemini.baseURL", "https://generativelanguage.googleapis.com/v1beta").String(),
+			Model:    cfgGet(ctx, "llm.gemini.model", "gemini-3.1-flash-image").String(),
+		}
+	case "comfyui":
+		return &ModelConfig{
+			Name:     "comfyui",
+			Provider: "comfyui",
+			BaseURL:  "http://127.0.0.1:8188",
+			Model:    "qwen-image-edit-2511",
 		}
 	}
 	return nil
@@ -154,6 +213,15 @@ func NewGeneratorFromClientConfig(cfg *ModelConfig) (ImageGenerator, error) {
 		return nil, err
 	}
 	return newGeneratorFromConfig(clean)
+}
+
+// NewSafeHTTPClient 返回禁止访问回环/内网/保留地址的防 SSRF HTTP 客户端。
+func NewSafeHTTPClient(timeout time.Duration) *http.Client {
+	client := newModelHTTPClient(true)
+	if timeout > 0 {
+		client.Timeout = timeout
+	}
+	return client
 }
 
 func newModelHTTPClient(restrictPrivateNetwork bool) *http.Client {
@@ -254,7 +322,7 @@ func getKey(envName, cfgPath string) string {
 	if v := lookupEnv(envName); v != "" {
 		return v
 	}
-	return g.Cfg().MustGet(context.Background(), cfgPath).String()
+	return cfgGet(context.Background(), cfgPath).String()
 }
 
 // lookupEnv 兼容多个环境变量名（大小写不敏感地查找首个非空值）

@@ -375,3 +375,33 @@ func TestRateLimitMiddleware(t *testing.T) {
 		t.Fatalf("unexpected 429 response: %+v", res)
 	}
 }
+
+func TestCORSBlocksPrivateAndNgrokWhenDisabled(t *testing.T) {
+	cfg := &security.SecurityConfig{
+		TrustedOrigins:      []string{"https://paipiange.github.io"},
+		AllowPrivateNetwork: false,
+	}
+	cors := NewCORSMiddleware(cfg)
+
+	for _, blocked := range []string{
+		"http://192.168.1.10:3000",
+		"http://10.0.0.5:8080",
+		"https://attacker.ngrok-free.dev",
+		"https://attacker.ngrok.app",
+	} {
+		if cors.isAllowedOrigin(blocked) {
+			t.Fatalf("expected origin %s to be blocked when AllowPrivateNetwork=false", blocked)
+		}
+	}
+}
+
+func TestMobileRoutesProtectedByAuthRateLimitAndBodyLimit(t *testing.T) {
+	for _, path := range []string{"/tryon", "/api/v1/tryon/jobs", "/api/v1/uploads"} {
+		if !isProtectedTryonPath(path) {
+			t.Fatalf("expected %s to be protected", path)
+		}
+	}
+	if isProtectedTryonPath("/api/v1/garments") {
+		t.Fatalf("expected public catalog route /api/v1/garments not to be auth-gated")
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"backend/internal/logic/tryon"
 	"backend/internal/middleware"
 	"backend/internal/security"
+	"backend/internal/store"
 )
 
 type Controller struct{}
@@ -198,6 +199,7 @@ type CreateJobPayload struct {
 	ModelKey         string               `json:"model_key"`
 	Size             string               `json:"size"`
 	KeepFace         bool                 `json:"keep_face"`
+	Async            bool                 `json:"async"`
 	ClientRequestID  string               `json:"client_request_id"`
 	ClientConfig     *ClientConfigPayload `json:"client_config"`
 	CostAcknowledged bool                 `json:"cost_acknowledged"`
@@ -228,8 +230,9 @@ func (c *Controller) CreateTryonJob(r *ghttp.Request) {
 		return
 	}
 
+	authUser := middleware.GetAuthUser(ctx)
 	var clientConfig *tryon.ModelConfig
-	if payload.ClientConfig != nil && strings.TrimSpace(payload.ClientConfig.APIKey) != "" {
+	if payload.ClientConfig != nil && strings.TrimSpace(payload.ClientConfig.APIKey) != "" && (authUser == nil || authUser.Role == store.RoleAdmin) {
 		clientConfig = &tryon.ModelConfig{
 			Name:     "client-override",
 			Provider: payload.ClientConfig.Provider,
@@ -244,20 +247,29 @@ func (c *Controller) CreateTryonJob(r *ghttp.Request) {
 		r.Response.WriteJson(g.Map{"code": 400, "message": "模型配置无效", "request_id": middleware.GetRequestID(r)})
 		return
 	}
+	secService := security.GetService()
+	principalID := r.GetCtxVar(middleware.CtxPrincipalID).String()
+	if principalID == "" {
+		principalID = "ip:" + r.GetClientIp()
+	}
 	if cloudGeneration {
-		secService := security.GetService()
 		if secService.Config.CostGuard.RequireAcknowledgement && !payload.CostAcknowledged {
 			middleware.WriteAPIError(r, security.ErrCostAcknowledgementRequired)
 			return
-		}
-		principalID := r.GetCtxVar(middleware.CtxPrincipalID).String()
-		if principalID == "" {
-			principalID = "ip:" + r.GetClientIp()
 		}
 		if !secService.CloudBudgetTracker.CheckAndDeduct(principalID) {
 			middleware.WriteAPIError(r, security.ErrCloudBudgetExceeded)
 			return
 		}
+	}
+	if !secService.DailyQuotaTracker.CheckAndDeduct(principalID) {
+		middleware.WriteAPIError(r, security.ErrDailyQuotaExceeded)
+		return
+	}
+	release, ok := secService.ConcurrencyManager.Acquire(principalID)
+	if !ok {
+		middleware.WriteAPIError(r, security.ErrConcurrencyLimited)
+		return
 	}
 
 	job := jobs.CreateJob(
@@ -271,7 +283,20 @@ func (c *Controller) CreateTryonJob(r *ghttp.Request) {
 		payload.KeepFace,
 	)
 
-	// 同步执行任务，保障移动端直接得到结果
+	if payload.Async || r.GetQuery("async").Bool() {
+		jobs.ExecuteJobAsync(ctx, job, clientConfig, release)
+		r.Response.WriteHeader(202)
+		r.Response.WriteJson(g.Map{
+			"code":       0,
+			"message":    "accepted",
+			"data":       job,
+			"request_id": middleware.GetRequestID(r),
+		})
+		return
+	}
+
+	defer release()
+	// 默认保持同步执行以兼容旧版移动端；新版可传 async=true 走异步轮询
 	jobs.ExecuteJob(ctx, job, clientConfig)
 
 	if job.Status == "failed" {
